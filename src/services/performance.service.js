@@ -15,26 +15,26 @@ import { r2, pointsToMarks, byRoll, assignRanks, escapeRegex } from "../utils/pe
 
 const OID = (v) => new mongoose.Types.ObjectId(String(v));
 const sid = (schoolId) => schoolId?._id || schoolId;
-const fullName = (p) => [p.firstName, p.lastName].filter(Boolean).join(" ").trim() || "Student";
+export const fullName = (p) => [p.firstName, p.lastName].filter(Boolean).join(" ").trim() || "Student";
 
 // ---------------------------------------------------------------------------
 // Lookups & ownership
 // ---------------------------------------------------------------------------
 
-async function getTeacher(schoolId, userId) {
+export async function getTeacher(schoolId, userId) {
   const teacher = await Teacher.findOne({ userId, schoolId: sid(schoolId) }).select("_id firstName lastName");
   if (!teacher) throw new AppError("Teacher profile not found", 404);
   return teacher;
 }
 
 // A teacher may only touch sections they actively teach (403 otherwise).
-async function assertOwnsSection(schoolId, teacherId, sectionId) {
+export async function assertOwnsSection(schoolId, teacherId, sectionId) {
   const assignments = await TeacherAssignment.find({ schoolId: sid(schoolId), teacherId, sectionId, isActive: true });
   if (!assignments.length) throw new AppError("You are not assigned to this section", 403);
   return assignments;
 }
 
-async function getStudentByUser(schoolId, userId) {
+export async function getStudentByUser(schoolId, userId) {
   const student = await Student.findOne({ userId, schoolId: sid(schoolId) }).select(
     "_id firstName lastName rollNumber sectionId gradeClass section"
   );
@@ -54,7 +54,7 @@ async function getSettingsDoc(teacherId) {
   return serializeSettings(s);
 }
 
-const serializeCategory = (c) => ({
+export const serializeCategory = (c) => ({
   id: String(c._id),
   label: c.label,
   points: c.points,

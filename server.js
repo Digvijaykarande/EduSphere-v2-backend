@@ -16,6 +16,7 @@ import uploadRoutes from "./src/routes/upload.routes.js";
 import feesRoutes from "./src/routes/fees.routes.js";
 import examRoutes from "./src/routes/exam.routes.js";
 import performanceRoutes from "./src/routes/performance.routes.js";
+import teacherFeedbackRoutes from "./src/routes/teacherFeedback.routes.js";
 import studentFeesRoutes from "./src/routes/studentFees.routes.js";
 import { errorHandler } from "./src/middleware/error.middleware.js";
 import {
@@ -85,6 +86,7 @@ app.use("/api/assignments", assignmentsRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api/exams", examRoutes);
 app.use("/api/class-performance", performanceRoutes);
+app.use("/api/teacher-feedback", teacherFeedbackRoutes);
 
 
 // 404

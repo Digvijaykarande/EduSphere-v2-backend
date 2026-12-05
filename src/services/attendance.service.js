@@ -45,7 +45,9 @@ export async function getRosterForSlot(schoolId, teacherUserId, { sectionId, sub
   const day = normalizeToDay(date);
 
   const [students, existingMarks] = await Promise.all([
-    Student.find({ sectionId, schoolId: sid, status: "ACTIVE" }).sort({ rollNumber: 1 }),
+    Student.find({ sectionId, schoolId: sid, status: "ACTIVE" })
+      .collation({ locale: "en", numericOrdering: true })
+      .sort({ rollNumber: 1 }),
     Attendance.find({ sectionId, schoolId: sid, subject, period, date: day }),
   ]);
 
@@ -413,9 +415,10 @@ export async function getSectionRoster(schoolId, sectionId) {
   const section = await Section.findOne({ _id: sectionId, schoolId: sid, isActive: true });
   if (!section) throw new AppError("Section not found", 404);
 
-  const students = await Student.find({ sectionId, schoolId: sid, status: "ACTIVE" }).sort({
-    rollNumber: 1,
-  });
+  // rollNumber is a String, so use numeric collation: 1, 2, 3 … 10, 11 (not 1, 10, 11 … 2)
+  const students = await Student.find({ sectionId, schoolId: sid, status: "ACTIVE" })
+    .collation({ locale: "en", numericOrdering: true })
+    .sort({ rollNumber: 1 });
 
   const overallPctByStudentId = await computeOverallAttendancePct(
     sid,
