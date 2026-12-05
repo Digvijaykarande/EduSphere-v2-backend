@@ -44,6 +44,9 @@ const env = {
   // --- Cookies ---
   COOKIE_SECURE: process.env.COOKIE_SECURE === "true",
   COOKIE_DOMAIN: process.env.COOKIE_DOMAIN || "",
+  // Optional override: "lax" | "strict" | "none". When empty we pick
+  // automatically (see utils/cookies.js): "none" in production, "lax" in dev.
+  COOKIE_SAMESITE: (process.env.COOKIE_SAMESITE || "").toLowerCase(),
 
   // --- Login alias generator ---
   // Used to mint display-only addresses of the form

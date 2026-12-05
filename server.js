@@ -28,6 +28,12 @@ import {
 
 const app = express();
 
+// Render (and Vercel in front of it) terminate TLS and forward requests via a
+// proxy. Without this Express thinks every request is plain http / comes from
+// the proxy IP, which breaks `Secure` cookies and makes the rate limiters
+// treat ALL users as one IP. 2 hops = Render's proxy + the Vercel proxy.
+app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS || 2));
+
 // Behind helmet — but disable CSP in dev so Next.js iframe previews + Vite
 // style injections don't break. In prod, set the CSP via your CDN / hosting
 // layer so you can tune it per environment.
@@ -39,9 +45,20 @@ app.use(
 );
 
 // CORS — must allow credentials so the httpOnly cookie round-trips.
+// Allowed browser origins: FRONTEND_URL plus optional extra comma-separated
+// origins in CORS_ORIGINS (e.g. a custom domain or a Vercel preview URL).
+// Trailing slashes are stripped because the browser's Origin header never has one.
+const allowedOrigins = [env.FRONTEND_URL, ...(process.env.CORS_ORIGINS || "").split(",")]
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: env.FRONTEND_URL,
+    origin(origin, cb) {
+      // No Origin header = server-to-server / curl / same-origin proxy.
+      if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+      return cb(null, false);
+    },
     credentials: true,
   })
 );
