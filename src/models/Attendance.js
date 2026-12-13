@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
 import { ATTENDANCE_STATUSES } from "./attendance.constants.js";
 
 const attendanceSchema = new mongoose.Schema(
@@ -77,12 +77,7 @@ attendanceSchema.index({ schoolId: 1, sectionId: 1, date: 1 });
 attendanceSchema.index({ schoolId: 1, date: 1 });
 
 attendanceSchema.statics.generateUniqueAttendanceSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug: generateSlug("att") });
-    if (!exists) return generateSlug("att");
-  }
-  return generateSlug("att") + generateSlug("att").slice(4);
+  return uniqueSlug(this, "att");
 };
 
 export default mongoose.models.Attendance ||

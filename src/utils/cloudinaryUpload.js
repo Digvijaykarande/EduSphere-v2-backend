@@ -78,7 +78,12 @@ export function uploadBufferToCloudinary(buffer, { folder, filename, mimetype })
     const stream = cloudinary.uploader.upload_stream(
       {
         folder,
-        public_id: filename ? filename.replace(/\.[^/.]+$/, "") : undefined,
+        public_id: filename
+          ? filename
+              .replace(/\.[^/.]+$/, "")
+              .replace(/[^\w\- ]+/g, "_")
+              .slice(0, 80) || "file"
+          : undefined,
         use_filename: true,
         unique_filename: true,
         ...options,

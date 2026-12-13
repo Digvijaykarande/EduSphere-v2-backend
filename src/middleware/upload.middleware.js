@@ -8,6 +8,10 @@ const ALLOWED_MIME_PREFIXES = ["image/", "application/pdf", "application/msword"
   "application/vnd.ms-powerpoint", "text/plain"];
 
 function fileFilter(req, file, cb) {
+  // SVG can carry scripts (stored XSS when opened directly) - never accept it.
+  if (/svg/i.test(file.mimetype) || /\.svg$/i.test(file.originalname || "")) {
+    return cb(new AppError("SVG files are not allowed", 400));
+  }
   const allowed = ALLOWED_MIME_PREFIXES.some((p) => file.mimetype.startsWith(p));
   if (!allowed) {
     return cb(new AppError(`Unsupported file type: ${file.mimetype}`, 400));

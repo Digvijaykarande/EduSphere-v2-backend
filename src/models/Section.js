@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
 
 const sectionSchema = new mongoose.Schema(
   {
@@ -68,12 +68,7 @@ sectionSchema.index(
 );
 
 sectionSchema.statics.generateUniqueSectionSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug: generateSlug("sec") });
-    if (!exists) return generateSlug("sec");
-  }
-  return generateSlug("sec") + generateSlug("sec").slice(4);
+  return uniqueSlug(this, "sec");
 };
 
 export default mongoose.models.Section || mongoose.model("Section", sectionSchema);

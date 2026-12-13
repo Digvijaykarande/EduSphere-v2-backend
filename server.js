@@ -13,11 +13,14 @@ import attendanceRoutes from "./src/routes/attendance.routes.js";
 import leaveRoutes from "./src/routes/leave.routes.js";
 import assignmentsRoutes from "./src/routes/assignments.routes.js";
 import uploadRoutes from "./src/routes/upload.routes.js";
-import feesRoutes from "./src/routes/fees.routes.js";
 import examRoutes from "./src/routes/exam.routes.js";
 import performanceRoutes from "./src/routes/performance.routes.js";
 import teacherFeedbackRoutes from "./src/routes/teacherFeedback.routes.js";
-import studentFeesRoutes from "./src/routes/studentFees.routes.js";
+import accountsRoutes from "./src/routes/accounts.routes.js";
+import adminRoutes from "./src/routes/admin.routes.js";
+import publicRoutes from "./src/routes/public.routes.js";
+import { requireModule, maintenanceGate } from "./src/middleware/platform.middleware.js";
+import { sanitizeInput } from "./src/middleware/sanitize.js";
 import { errorHandler } from "./src/middleware/error.middleware.js";
 import {
   loginLimiter,
@@ -32,7 +35,13 @@ const app = express();
 // proxy. Without this Express thinks every request is plain http / comes from
 // the proxy IP, which breaks `Secure` cookies and makes the rate limiters
 // treat ALL users as one IP. 2 hops = Render's proxy + the Vercel proxy.
-app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS || 2));
+// Hop count must match the REAL number of proxies in front of the API: too
+// high and clients can spoof X-Forwarded-For to dodge the login rate limit.
+// The browser talks to the API directly, so production (Render) = 1 hop.
+app.set(
+  "trust proxy",
+  Number(process.env.TRUST_PROXY_HOPS ?? (env.NODE_ENV === "production" ? 1 : 0))
+);
 
 // Behind helmet — but disable CSP in dev so Next.js iframe previews + Vite
 // style injections don't break. In prod, set the CSP via your CDN / hosting
@@ -63,10 +72,25 @@ app.use(
   })
 );
 
-// Body parsers with sane size limits.
+// CSRF defence. Cookies are SameSite=None in production (frontend and API are
+// on different sites), so a malicious site could otherwise submit a form to
+// the API with the victim's cookies. Browsers always send `Origin` on
+// cross-site state-changing requests: reject any that isn't ours.
+app.use((req, res, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
+    return res.status(403).json({ success: false, message: "Origin not allowed" });
+  }
+  next();
+});
+
+// Body parsers with sane size limits. The API is JSON-only (no urlencoded
+// parser, which would also make cross-site form posts parseable).
 app.use(express.json({ limit: "100kb" }));
-app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(cookieParser());
+// Strip Mongo operators ($ne, $regex, ...) from all user input.
+app.use(sanitizeInput);
 
 // Health
 app.get("/health", (req, res) => {
@@ -77,6 +101,9 @@ app.get("/health", (req, res) => {
   });
 });
 
+// Maintenance mode (503 for everything except auth/admin/public/health).
+app.use(maintenanceGate);
+
 // Public rate-limited auth endpoints.
 app.use("/api/auth/login", loginLimiter);
 app.use("/api/auth/forgot-password", forgotPasswordLimiter);
@@ -85,25 +112,35 @@ app.use("/api/auth/register-school", registerSchoolLimiter);
 
 // API
 app.use("/api/auth", authRoutes);
+app.use("/api/public", publicRoutes);
+// Platform administration (SUPER_ADMIN only - enforced inside the router).
+app.use("/api/admin", adminRoutes);
 // More-specific /api/school/* mounts MUST come before /api/school (schoolRoutes),
 // which is gated to SCHOOL-only via a global authorizeRoles. Express matches
 // app.use prefixes in order, so mounting schoolRoutes first would shadow these
 // sub-paths and 403 any non-SCHOOL role (e.g. a TEACHER viewing the fees
 // dashboard) before the request ever reaches the intended router.
-app.use("/api/school/events", events);
-app.use("/api/school/fees", feesRoutes);   // TEACHER + SCHOOL read access
+app.use("/api/school/events", requireModule("events"), events);
+// Academics (timetable / syllabus / study material / diary) live inside the
+// school, teacher & student routers, so they are gated by path. Must come
+// before those routers are mounted.
+app.use(
+  /^\/api\/(?:(?:teacher|student)\/(?:timetable|syllabus|materials|diary)|school\/timetable)/,
+  requireModule("academics")
+);
+// Teacher/student/staff account management is shared with faculty (own
+// students only), so it is mounted before the SCHOOL-only router below.
+app.use("/api/school", accountsRoutes);
 app.use("/api/school", schoolRoutes);
-// Likewise, /api/student/fees before /api/student for consistent precedence.
-app.use("/api/student/fees", studentFeesRoutes);
 app.use("/api/student", studentRoutes);
 app.use("/api/teacher", teacherRoutes);
-app.use("/api/attendance", attendanceRoutes);
-app.use("/api/leave", leaveRoutes);
-app.use("/api/assignments", assignmentsRoutes);
+app.use("/api/attendance", requireModule("attendance"), attendanceRoutes);
+app.use("/api/leave", requireModule("leave"), leaveRoutes);
+app.use("/api/assignments", requireModule("assignments"), assignmentsRoutes);
 app.use("/api/uploads", uploadRoutes);
-app.use("/api/exams", examRoutes);
-app.use("/api/class-performance", performanceRoutes);
-app.use("/api/teacher-feedback", teacherFeedbackRoutes);
+app.use("/api/exams", requireModule("exams"), examRoutes);
+app.use("/api/class-performance", requireModule("classPerformance"), performanceRoutes);
+app.use("/api/teacher-feedback", requireModule("teacherFeedback"), teacherFeedbackRoutes);
 
 
 // 404
@@ -124,6 +161,10 @@ connectDB().then(() => {
     console.log(`EduSphere Express Server running on http://localhost:${PORT}`);
     console.log(`Environment: ${env.NODE_ENV}`);
   });
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled promise rejection:", reason);
 });
 
 export default app;

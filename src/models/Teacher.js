@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
 
 const teacherSchema = new mongoose.Schema(
   {
@@ -72,12 +72,7 @@ const teacherSchema = new mongoose.Schema(
 teacherSchema.index({ schoolId: 1, employeeId: 1 }, { unique: true });
 
 teacherSchema.statics.generateUniqueTeacherSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug: generateSlug("tch") });
-    if (!exists) return generateSlug("tch");
-  }
-  return generateSlug("tch") + generateSlug("tch").slice(4);
+  return uniqueSlug(this, "tch");
 };
 
 export default mongoose.models.Teacher || mongoose.model("Teacher", teacherSchema);

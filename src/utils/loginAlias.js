@@ -12,7 +12,7 @@ import { generateSlug } from "./slug.js";
  * The trailing 8-hex `<short>` makes collisions astronomically unlikely even
  * for two people with identical names across the entire system.
  */
-export function generateLoginAlias(firstName, lastName) {
+export function generateLoginAlias(firstName, lastName, domain) {
   const slugify = (s) =>
     String(s || "")
       .trim()
@@ -25,7 +25,15 @@ export function generateLoginAlias(firstName, lastName) {
   const l = slugify(lastName) || "anon";
   // generateSlug returns "x_<8hex>" — drop the prefix so the alias stays clean.
   const short = generateSlug("x").slice(2);
-  const full = `${f}.${l}.${short}@${env.PUBLIC_DOMAIN}`;
+  // Prefer the school's own e-mail domain so every school gets its own
+  // branded login IDs; fall back to the platform default.
+  const host =
+    String(domain || "")
+      .trim()
+      .toLowerCase()
+      .replace(/^@+/, "")
+      .replace(/[^a-z0-9.-]/g, "") || env.PUBLIC_DOMAIN;
+  const full = `${f}.${l}.${short}@${host}`;
   return full.slice(0, 254);
 }
 
@@ -36,10 +44,13 @@ export function generateLoginAlias(firstName, lastName) {
 export function generateTempPassword(length = 12) {
   const chars =
     "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*";
-  const bytes = crypto.randomBytes(length);
   let out = "";
   for (let i = 0; i < length; i++) {
-    out += chars[bytes[i] % chars.length];
+    out += chars[crypto.randomInt(chars.length)]; // unbiased
+  }
+  // Guarantee the complexity rules used on change-password (upper, lower, digit).
+  if (!/[A-Z]/.test(out) || !/[a-z]/.test(out) || !/[0-9]/.test(out)) {
+    return generateTempPassword(length);
   }
   return out;
 }

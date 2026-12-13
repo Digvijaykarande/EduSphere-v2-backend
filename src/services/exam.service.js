@@ -7,6 +7,9 @@ import Teacher from "../models/Teacher.js";
 import TeacherAssignment from "../models/TeacherAssignment.js";
 import { computeDuration, computeResult } from "../utils/grading.js";
 
+const safeRegex = (s) =>
+  String(s).slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 function targetSchoolId(schoolId) {
   return schoolId?._id || schoolId;
 }
@@ -130,9 +133,9 @@ export async function getExams(schoolId, { search, status, subject, sectionId, p
   if (sectionId) query.sections = sectionId;
   if (search) {
     query.$or = [
-      { title: { $regex: search, $options: "i" } },
-      { subject: { $regex: search, $options: "i" } },
-      { slug: { $regex: search, $options: "i" } },
+      { title: { $regex: safeRegex(search), $options: "i" } },
+      { subject: { $regex: safeRegex(search), $options: "i" } },
+      { slug: { $regex: safeRegex(search), $options: "i" } },
     ];
   }
 
@@ -231,9 +234,9 @@ export async function getGradebook(schoolId, examId, actor, { sectionId, search,
   if (search) {
     studentFilter = {
       $or: [
-        { firstName: { $regex: search, $options: "i" } },
-        { lastName: { $regex: search, $options: "i" } },
-        { rollNumber: { $regex: search, $options: "i" } },
+        { firstName: { $regex: safeRegex(search), $options: "i" } },
+        { lastName: { $regex: safeRegex(search), $options: "i" } },
+        { rollNumber: { $regex: safeRegex(search), $options: "i" } },
       ],
     };
   }

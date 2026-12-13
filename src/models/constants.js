@@ -29,6 +29,26 @@ export const STAFF_TYPE_LABELS = {
   OTHER: "Other Staff",
 };
 
+// Institution kinds a tenant can be. Drives default terminology on the client.
+export const INSTITUTION_TYPES = ["SCHOOL", "COLLEGE", "UNIVERSITY", "COACHING", "OTHER"];
+
+// Commercial plan labels (purely descriptive; limits live on the school).
+export const PLANS = ["TRIAL", "FREE", "BASIC", "STANDARD", "PREMIUM", "ENTERPRISE"];
+
+// Feature modules the platform admin can switch on/off per institution.
+// A module that is missing from School.modules counts as ENABLED.
+export const MODULES = {
+  attendance: { label: "Attendance", description: "Daily attendance marking and reports" },
+  leave: { label: "Leave Management", description: "Leave requests and approvals" },
+  assignments: { label: "Assignments", description: "Homework, submissions and grading" },
+  exams: { label: "Exams & Results", description: "Exam scheduling, marks and gradebook" },
+  academics: { label: "Academics", description: "Timetable, syllabus, study material, diary" },
+  events: { label: "Events & Calendar", description: "Institution calendar and events" },
+  classPerformance: { label: "Class Performance", description: "Points, leaderboards and requests" },
+  teacherFeedback: { label: "Teacher Feedback", description: "Student feedback about teachers" },
+};
+export const MODULE_KEYS = Object.keys(MODULES);
+
 export const MESSAGES = {
   LOGIN_SUCCESS: "Login successful",
   REGISTER_SUCCESS: "Registration successful",

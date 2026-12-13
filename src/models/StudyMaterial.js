@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
 
 const MATERIAL_TYPES = ["pdf", "video", "folder", "link"];
 
@@ -72,12 +72,7 @@ const studyMaterialSchema = new mongoose.Schema(
 studyMaterialSchema.index({ schoolId: 1, sectionId: 1 });
 
 studyMaterialSchema.statics.generateUniqueMaterialSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug: generateSlug("mat") });
-    if (!exists) return generateSlug("mat");
-  }
-  return generateSlug("mat") + generateSlug("mat").slice(4);
+  return uniqueSlug(this, "mat");
 };
 
 export const MATERIAL_TYPE_OPTIONS = MATERIAL_TYPES;

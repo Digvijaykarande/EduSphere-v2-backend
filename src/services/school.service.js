@@ -2,492 +2,48 @@ import AppError from "../utils/AppError.js";
 import { hashPassword } from "../lib/bcrypt.js";
 import { sendVerificationEmail } from "../utils/email.js";
 import { hashToken, generateRawToken } from "../utils/tokens.js";
-import {
-  generateLoginAlias,
-  generateTempPassword,
-} from "../utils/loginAlias.js";
+import { generateLoginAlias, generateTempPassword } from "../utils/loginAlias.js";
+import { encryptCredential, decryptCredential } from "../utils/credentialVault.js";
 import env from "../config/env.js";
 import User from "../models/User.js";
 import School from "../models/School.js";
 import Teacher from "../models/Teacher.js";
 import Student from "../models/Student.js";
 import Staff from "../models/Staff.js";
+import Section from "../models/Section.js";
+import TeacherAssignment from "../models/TeacherAssignment.js";
+import TimetableSlot from "../models/TimetableSlot.js";
+import Attendance from "../models/Attendance.js";
+import AssignmentSubmission from "../models/AssignmentSubmission.js";
+import StudyDiaryEntry from "../models/StudyDiaryEntry.js";
+import ExamResult from "../models/ExamResult.js";
+import PerformanceEvent from "../models/PerformanceEvent.js";
+import PerformanceRequest from "../models/PerformanceRequest.js";
+import TeacherFeedback from "../models/TeacherFeedback.js";
+import LeaveRequest from "../models/LeaveRequest.js";
+import RefreshToken from "../models/RefreshToken.js";
 import { ROLES } from "../models/constants.js";
-
-/**
- * Provision a Teacher invitation.
- *
- * Creates a User (emailVerified=false, mustChangePassword=true) with a
- * generated login alias. The Teacher role-profile is NOT created here — it's
- * created in `verifyEmailService` once the user clicks the verify link in
- * their contact email. The principal gets back the alias + slug so they can
- * tell the teacher "your login ID is X".
- */
-export async function createTeacherAccount(schoolId, data) {
-  const targetSchoolId = schoolId?._id || schoolId;
-
-  // Prevent accidental collision with an already-invited contactEmail.
-  const existingByContact = await User.findOne({
-    contactEmail: String(data.contactEmail).toLowerCase(),
-    schoolId: targetSchoolId,
-  });
-  if (existingByContact) {
-    throw new AppError(
-      "A user with this contact email already exists in your school.",
-      400
-    );
-  }
-
-  const tempPassword = generateTempPassword(12);
-  const hashedPassword = await hashPassword(tempPassword);
-  const userSlug = await User.generateUniqueUserSlug();
-  const fullName = `${data.firstName} ${data.lastName}`.trim();
-
-  const verificationRaw = generateRawToken();
-  const verificationHash = hashToken(verificationRaw);
-
-  let user;
-  let alias;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    alias = generateLoginAlias(data.firstName, data.lastName);
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      user = await User.create({
-        slug: userSlug,
-        name: fullName,
-        email: alias,
-        contactEmail: String(data.contactEmail).toLowerCase(),
-        password: hashedPassword,
-        role: ROLES.TEACHER,
-        schoolId: targetSchoolId,
-        emailVerified: false,
-        mustChangePassword: true,
-        verificationToken: verificationHash,
-        verificationExpires: new Date(Date.now() + _verificationTtlMs()),
-        metadata: {
-          invitePayload: {
-            roleModel: "Teacher",
-            schoolId: targetSchoolId,
-            tempPassword,
-            firstName: data.firstName,
-            lastName: data.lastName,
-            gender: data.gender,
-            phone: data.phone || "",
-            qualification: data.qualification || "",
-            experience: Number(data.experience) || 0,
-            subjects: data.subjects || [],
-            employeeId: data.employeeId,
-          },
-        },
-      });
-      break;
-    } catch (err) {
-      if (err && err.code === 11000 && attempt < 5) continue; // retry alias
-      throw err;
-    }
-  }
-
-  const verifyUrl = `${env.FRONTEND_URL}/verify-email?token=${verificationRaw}&id=${user._id}`;
-
-  await sendVerificationEmail({
-    to: user.contactEmail,
-    name: fullName,
-    role: "Teacher",
-    verifyUrl,
-  });
-
-  return {
-    slug: user.slug,
-    alias: user.email,
-    contactEmail: user.contactEmail,
-    status: "pending_verification",
-    userId: user._id,
-  };
-}
-
-/**
- * Provision a Student invitation. Same shape as createTeacherAccount but
- * uses the Student role-model and student-specific fields.
- */
-export async function createStudentAccount(schoolId, data) {
-  const targetSchoolId = schoolId?._id || schoolId;
-
-  const existingByContact = await User.findOne({
-    contactEmail: String(data.contactEmail).toLowerCase(),
-    schoolId: targetSchoolId,
-  });
-  if (existingByContact) {
-    throw new AppError(
-      "A user with this contact email already exists in your school.",
-      400
-    );
-  }
-
-  // Verify assignedTeacherId (if provided) belongs to the same school.
-  if (data.assignedTeacherId) {
-    const t = await Teacher.findOne({
-      _id: data.assignedTeacherId,
-      schoolId: targetSchoolId,
-    });
-    if (!t) {
-      throw new AppError("assignedTeacherId does not belong to your school", 400);
-    }
-  }
-
-  const tempPassword = generateTempPassword(12);
-  const hashedPassword = await hashPassword(tempPassword);
-  const userSlug = await User.generateUniqueUserSlug();
-  const fullName = `${data.firstName} ${data.lastName}`.trim();
-
-  const verificationRaw = generateRawToken();
-  const verificationHash = hashToken(verificationRaw);
-
-  let user;
-  let alias;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    alias = generateLoginAlias(data.firstName, data.lastName);
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      user = await User.create({
-        slug: userSlug,
-        name: fullName,
-        email: alias,
-        contactEmail: String(data.contactEmail).toLowerCase(),
-        password: hashedPassword,
-        role: ROLES.STUDENT,
-        schoolId: targetSchoolId,
-        emailVerified: false,
-        mustChangePassword: true,
-        verificationToken: verificationHash,
-        verificationExpires: new Date(Date.now() + _verificationTtlMs()),
-        metadata: {
-          invitePayload: {
-            roleModel: "Student",
-            schoolId: targetSchoolId,
-            tempPassword,
-            firstName: data.firstName,
-            lastName: data.lastName,
-            gender: data.gender,
-            dateOfBirth: data.dateOfBirth,
-            gradeClass: data.gradeClass,
-            section: data.section || "A",
-            parentName: data.parentName || "",
-            contactEmail: data.contactEmail
-              ? String(data.contactEmail).toLowerCase()
-              : "",
-            parentPhone: data.parentPhone || "",
-            address: data.address || "",
-            rollNumber: data.rollNumber,
-            assignedTeacherId: data.assignedTeacherId || null,
-          },
-        },
-      });
-      break;
-    } catch (err) {
-      if (err && err.code === 11000 && attempt < 5) continue;
-      throw err;
-    }
-  }
-
-  const verifyUrl = `${env.FRONTEND_URL}/verify-email?token=${verificationRaw}&id=${user._id}`;
-
-  await sendVerificationEmail({
-    to: user.contactEmail,
-    name: fullName,
-    role: "Student",
-    verifyUrl,
-  });
-
-  return {
-    slug: user.slug,
-    alias: user.email,
-    contactEmail: user.contactEmail,
-    status: "pending_verification",
-    userId: user._id,
-  };
-}
-
-/**
- * Provision a non-teaching Staff invitation (Lab Assistant, Librarian,
- * Cashier, etc.). Same invite-then-verify shape as Teacher/Student.
- */
-export async function createStaffAccount(schoolId, data) {
-  const targetSchoolId = schoolId?._id || schoolId;
-
-  const existingByContact = await User.findOne({
-    contactEmail: String(data.contactEmail).toLowerCase(),
-    schoolId: targetSchoolId,
-  });
-  if (existingByContact) {
-    throw new AppError(
-      "A user with this contact email already exists in your school.",
-      400
-    );
-  }
-
-  const tempPassword = generateTempPassword(12);
-  const hashedPassword = await hashPassword(tempPassword);
-  const userSlug = await User.generateUniqueUserSlug();
-  const fullName = `${data.firstName} ${data.lastName}`.trim();
-
-  const verificationRaw = generateRawToken();
-  const verificationHash = hashToken(verificationRaw);
-
-  let user;
-  let alias;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    alias = generateLoginAlias(data.firstName, data.lastName);
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      user = await User.create({
-        slug: userSlug,
-        name: fullName,
-        email: alias,
-        contactEmail: String(data.contactEmail).toLowerCase(),
-        password: hashedPassword,
-        role: ROLES.STAFF,
-        schoolId: targetSchoolId,
-        emailVerified: false,
-        mustChangePassword: true,
-        verificationToken: verificationHash,
-        verificationExpires: new Date(Date.now() + _verificationTtlMs()),
-        metadata: {
-          invitePayload: {
-            roleModel: "Staff",
-            schoolId: targetSchoolId,
-            tempPassword,
-            firstName: data.firstName,
-            lastName: data.lastName,
-            gender: data.gender,
-            phone: data.phone || "",
-            qualification: data.qualification || "",
-            experience: Number(data.experience) || 0,
-            staffType: data.staffType,
-            customTitle: data.customTitle || "",
-            department: data.department || "",
-            employeeId: data.employeeId,
-          },
-        },
-      });
-      break;
-    } catch (err) {
-      if (err && err.code === 11000 && attempt < 5) continue; // retry alias
-      throw err;
-    }
-  }
-
-  const verifyUrl = `${env.FRONTEND_URL}/verify-email?token=${verificationRaw}&id=${user._id}`;
-
-  await sendVerificationEmail({
-    to: user.contactEmail,
-    name: fullName,
-    role: "Staff",
-    verifyUrl,
-  });
-
-  return {
-    slug: user.slug,
-    alias: user.email,
-    contactEmail: user.contactEmail,
-    status: "pending_verification",
-    userId: user._id,
-  };
-}
-
-/**
- * List teachers in a school, paginated + search across employeeId/firstName/lastName.
- */
-export async function getSchoolTeachers(schoolId, { search, page, limit } = {}) {
-  const targetSchoolId = schoolId?._id || schoolId;
-  const filter = { schoolId: targetSchoolId };
-  if (search) {
-    const re = new RegExp(escapeRegex(search), "i");
-    filter.$or = [{ firstName: re }, { lastName: re }, { employeeId: re }];
-  }
-  return _paginate(
-    Teacher.find(filter)
-      .populate("userId", "name email role isActive mustChangePassword slug")
-      .sort({ createdAt: -1 }),
-    { page, limit }
-  );
-}
-
-/**
- * List students in a school, paginated + search across rollNumber/firstName/lastName.
- */
-export async function getSchoolStudents(schoolId, { search, page, limit } = {}) {
-  const targetSchoolId = schoolId?._id || schoolId;
-  const filter = { schoolId: targetSchoolId };
-  if (search) {
-    const re = new RegExp(escapeRegex(search), "i");
-    filter.$or = [{ firstName: re }, { lastName: re }, { rollNumber: re }];
-  }
-  return _paginate(
-    Student.find(filter)
-      .populate("userId", "name email role isActive mustChangePassword slug")
-      .populate("assignedTeacherId", "firstName lastName employeeId slug")
-      .sort({ createdAt: -1 }),
-    { page, limit }
-  );
-}
-
-/**
- * List non-teaching staff in a school, paginated + search across
- * employeeId/firstName/lastName. Optionally filter by staffType.
- */
-export async function getSchoolStaff(
-  schoolId,
-  { search, page, limit, staffType } = {}
-) {
-  const targetSchoolId = schoolId?._id || schoolId;
-  const filter = { schoolId: targetSchoolId };
-  if (staffType) filter.staffType = staffType;
-  if (search) {
-    const re = new RegExp(escapeRegex(search), "i");
-    filter.$or = [{ firstName: re }, { lastName: re }, { employeeId: re }];
-  }
-  return _paginate(
-    Staff.find(filter)
-      .populate("userId", "name email role isActive mustChangePassword slug")
-      .sort({ createdAt: -1 }),
-    { page, limit }
-  );
-}
-
-export async function updateStaffAccount(schoolId, slug, patch) {
-  const staff = await Staff.findOne({ slug, schoolId });
-  if (!staff) throw new AppError("Staff member not found", 404);
-  const allowed = [
-    "firstName",
-    "lastName",
-    "gender",
-    "phone",
-    "qualification",
-    "experience",
-    "staffType",
-    "customTitle",
-    "department",
-    "status",
-  ];
-  for (const k of allowed) if (k in patch) staff[k] = patch[k];
-  await staff.save();
-  return staff;
-}
-
-export async function removeStaffAccount(schoolId, slug) {
-  const staff = await Staff.findOne({ slug, schoolId });
-  if (!staff) throw new AppError("Staff member not found", 404);
-  await Staff.findByIdAndDelete(staff._id);
-  await User.findByIdAndDelete(staff.userId);
-  return { message: "Staff account deleted successfully." };
-}
-
-export async function updateTeacherAccount(schoolId, slug, patch) {
-  const teacher = await Teacher.findOne({ slug, schoolId });
-  if (!teacher) throw new AppError("Teacher not found", 404);
-  const allowed = [
-    "firstName",
-    "lastName",
-    "gender",
-    "phone",
-    "qualification",
-    "experience",
-    "subjects",
-    "status",
-  ];
-  for (const k of allowed) if (k in patch) teacher[k] = patch[k];
-  await teacher.save();
-  return teacher;
-}
-
-export async function updateStudentAccount(schoolId, slug, patch) {
-  const student = await Student.findOne({ slug, schoolId });
-  if (!student) throw new AppError("Student not found", 404);
-
-  if (patch.assignedTeacherId) {
-    const t = await Teacher.findOne({ _id: patch.assignedTeacherId, schoolId });
-    if (!t)
-      throw new AppError("assignedTeacherId does not belong to your school", 400);
-  }
-
-  const allowed = [
-    "firstName",
-    "middleName",
-    "lastName",
-    "motherName",
-    "gradeClass",
-    "section",
-    "gender",
-    "dateOfBirth",
-    "parentName",
-    "parentEmail",
-    "parentPhone",
-    "address",
-    "assignedTeacherId",
-    "status",
-    "rollNumber",
-  ];
-  for (const k of allowed) if (k in patch) student[k] = patch[k];
-  await student.save();
-  return student;
-}
-
-export async function removeTeacherAccount(schoolId, slug) {
-  const teacher = await Teacher.findOne({ slug, schoolId });
-  if (!teacher) throw new AppError("Teacher not found", 404);
-
-  await Student.updateMany(
-    { assignedTeacherId: teacher._id },
-    { $set: { assignedTeacherId: null } }
-  );
-  await Teacher.findByIdAndDelete(teacher._id);
-  await User.findByIdAndDelete(teacher.userId);
-  return {
-    message:
-      "Teacher account deleted. Assigned students were unassigned but kept active.",
-  };
-}
-
-export async function removeStudentAccount(schoolId, slug) {
-  const student = await Student.findOne({ slug, schoolId });
-  if (!student) throw new AppError("Student not found", 404);
-
-  await Student.findByIdAndDelete(student._id);
-  await User.findByIdAndDelete(student.userId);
-  return { message: "Student account deleted successfully." };
-}
-
-/* ===========================
-   School profile
-=========================== */
-export async function updateSchoolProfile(schoolId, patch) {
-  const school = await School.findById(schoolId);
-  if (!school) throw new AppError("School not found", 404);
-  const allowed = ["schoolName", "phone", "address", "logo"];
-  for (const k of allowed) if (k in patch) school[k] = patch[k];
-  await school.save();
-  return school;
-}
+import { createRoleProfile, findSectionFor } from "./roleProfile.service.js";
 
 /* ===========================
    Helpers
 =========================== */
 
+const schoolIdOf = (v) => v?._id || v;
+const lc = (v) => String(v || "").trim().toLowerCase();
+
 function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function _verificationTtlMs() {
-  const { EMAIL_VERIFICATION_TTL = "24h" } = process.env;
-  const m = String(EMAIL_VERIFICATION_TTL).match(/^(\d+)\s*([smhd])$/);
+function verificationTtlMs() {
+  const m = String(env.EMAIL_VERIFICATION_TTL || "24h").match(/^(\d+)\s*([smhd])$/);
   if (!m) return 24 * 60 * 60 * 1000;
-  const n = Number(m[1]);
-  const unit = m[2];
-  const mult = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[unit];
-  return n * mult;
+  const mult = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2]];
+  return Number(m[1]) * mult;
 }
 
-async function _paginate(query, { page = 1, limit = 25 } = {}) {
+async function paginate(query, { page = 1, limit = 25 } = {}) {
   const safePage = Math.max(1, parseInt(page, 10) || 1);
   const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 25));
   const total = await query.model.countDocuments(query.getFilter());
@@ -499,4 +55,578 @@ async function _paginate(query, { page = 1, limit = 25 } = {}) {
     total,
     totalPages: Math.ceil(total / safeLimit),
   };
+}
+
+/** The acting teacher's own Teacher profile (null for non-teachers). */
+async function actorTeacher(actor) {
+  if (actor.role !== ROLES.TEACHER) return null;
+  const t = await Teacher.findOne({ userId: actor._id, schoolId: schoolIdOf(actor.schoolId) });
+  if (!t) throw new AppError("Teacher profile not found", 403);
+  return t;
+}
+
+/**
+ * Which students may the actor see / manage?
+ *   - SCHOOL / SUPER_ADMIN: every student of the school
+ *   - TEACHER: students assigned to them, plus the students of every section
+ *     where they are the class teacher ("assigned faculty")
+ */
+async function studentScopeFilter(actor) {
+  const schoolId = schoolIdOf(actor.schoolId);
+  const filter = { schoolId };
+  const teacher = await actorTeacher(actor);
+  if (teacher) {
+    const mySections = await Section.find({
+      schoolId,
+      classTeacherId: teacher._id,
+      isActive: true,
+    }).select("_id");
+    filter.$or = [
+      { assignedTeacherId: teacher._id },
+      { sectionId: { $in: mySections.map((s) => s._id) } },
+    ];
+  }
+  return { filter, teacher };
+}
+
+function assertPrincipal(actor) {
+  if (actor.role !== ROLES.SCHOOL) {
+    throw new AppError("Only the principal can manage teacher and staff accounts.", 403);
+  }
+}
+
+/** Public shape of a listed account: password vault decrypted, secrets stripped. */
+function presentAccount(doc) {
+  const obj = doc.toObject ? doc.toObject() : { ...doc };
+  const u = obj.userId && typeof obj.userId === "object" ? obj.userId : null;
+  if (u) {
+    obj.temporaryPassword = decryptCredential(u.passwordEnc);
+    obj.contactEmail = u.contactEmail || obj.parentEmail || "";
+    delete u.passwordEnc;
+  } else {
+    obj.temporaryPassword = null;
+  }
+  return obj;
+}
+
+const USER_FIELDS = "name email contactEmail role isActive mustChangePassword slug +passwordEnc";
+
+/* ===========================
+   Provisioning (shared)
+=========================== */
+
+/**
+ * Create a User + role profile in one go. The profile is created
+ * immediately (not on e-mail verification) so the account shows up in the
+ * principal's lists, in sections and in rosters straight away, and so
+ * duplicate employee IDs / roll numbers are rejected up-front instead of
+ * failing silently later.
+ */
+async function provisionAccount({ actor, role, roleModel, data, profileFields, dupCheck }) {
+  const schoolId = schoolIdOf(actor.schoolId);
+  if (!schoolId) throw new AppError("Your account is not linked to a school.", 400);
+
+  const school = await School.findById(schoolId).select("emailDomain isActive subscription");
+  if (!school || school.isActive === false) throw new AppError("School not found or inactive.", 404);
+
+  // Plan limits set by the platform admin (0 = unlimited).
+  const limits = school.subscription || {};
+  if (roleModel === "Student" && limits.maxStudents > 0) {
+    if ((await Student.countDocuments({ schoolId })) >= limits.maxStudents) {
+      throw new AppError(
+        `Student limit reached for your plan (${limits.maxStudents}). Contact the platform administrator to upgrade.`,
+        403
+      );
+    }
+  }
+  if (roleModel === "Teacher" && limits.maxTeachers > 0) {
+    if ((await Teacher.countDocuments({ schoolId })) >= limits.maxTeachers) {
+      throw new AppError(
+        `Teacher limit reached for your plan (${limits.maxTeachers}). Contact the platform administrator to upgrade.`,
+        403
+      );
+    }
+  }
+
+  const contactEmail = lc(data.contactEmail);
+  const existing = await User.findOne({ contactEmail, schoolId });
+  if (existing) {
+    throw new AppError("A user with this contact email already exists in your school.", 400);
+  }
+  if (dupCheck) await dupCheck(schoolId);
+
+  const tempPassword = generateTempPassword(12);
+  const hashedPassword = await hashPassword(tempPassword);
+  const userSlug = await User.generateUniqueUserSlug();
+  const fullName = `${data.firstName} ${data.lastName}`.trim();
+  const verificationRaw = generateRawToken();
+
+  let user = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const alias = generateLoginAlias(data.firstName, data.lastName, school.emailDomain);
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      user = await User.create({
+        slug: userSlug,
+        name: fullName,
+        email: alias,
+        contactEmail,
+        password: hashedPassword,
+        passwordEnc: encryptCredential(tempPassword),
+        role,
+        schoolId,
+        emailVerified: false,
+        mustChangePassword: true,
+        verificationToken: hashToken(verificationRaw),
+        verificationExpires: new Date(Date.now() + verificationTtlMs()),
+      });
+      break;
+    } catch (err) {
+      if (err && err.code === 11000 && attempt < 5 && /email/.test(JSON.stringify(err.keyPattern || {}))) continue;
+      throw err;
+    }
+  }
+
+  let profile;
+  try {
+    profile = await createRoleProfile(user, { roleModel, schoolId, ...profileFields });
+  } catch (err) {
+    await User.findByIdAndDelete(user._id).catch(() => {});
+    throw err;
+  }
+  user.roleProfileId = profile._id;
+  user.roleProfileModel = roleModel;
+  await user.save();
+
+  // E-mail is best-effort: a down/blocked SMTP server must not make the
+  // account creation "fail" (the account already exists and the principal
+  // can read the credentials from the credentials table).
+  let emailSent = true;
+  let emailError = null;
+  try {
+    await sendVerificationEmail({
+      to: user.contactEmail,
+      name: fullName,
+      role: roleModel === "Staff" ? "Staff" : roleModel,
+      verifyUrl: `${env.FRONTEND_URL}/verify-email?token=${verificationRaw}&id=${user._id}`,
+    });
+  } catch (err) {
+    emailSent = false;
+    emailError = err.message;
+    console.error(`Invite e-mail to ${user.contactEmail} failed: ${err.message}`);
+  }
+
+  return {
+    slug: user.slug,
+    alias: user.email,
+    contactEmail: user.contactEmail,
+    temporaryPassword: tempPassword,
+    status: emailSent ? "pending_verification" : "created_email_not_sent",
+    emailSent,
+    ...(emailError ? { emailError } : {}),
+    userId: user._id,
+  };
+}
+
+export async function createTeacherAccount(actor, data) {
+  assertPrincipal(actor);
+  return provisionAccount({
+    actor,
+    role: ROLES.TEACHER,
+    roleModel: "Teacher",
+    data,
+    dupCheck: async (schoolId) => {
+      if (await Teacher.exists({ schoolId, employeeId: data.employeeId })) {
+        throw new AppError(`Employee ID "${data.employeeId}" is already used by another teacher.`, 400);
+      }
+    },
+    profileFields: {
+      firstName: data.firstName,
+      lastName: data.lastName,
+      gender: data.gender,
+      phone: data.phone || "",
+      qualification: data.qualification || "",
+      experience: Number(data.experience) || 0,
+      subjects: data.subjects || [],
+      employeeId: data.employeeId,
+    },
+  });
+}
+
+export async function createStudentAccount(actor, data) {
+  const schoolId = schoolIdOf(actor.schoolId);
+  const teacher = await actorTeacher(actor);
+
+  // Faculty can only enrol into a section they are class teacher of.
+  if (teacher) {
+    const section = await findSectionFor(schoolId, data.gradeClass, data.section);
+    if (!section || String(section.classTeacherId) !== String(teacher._id)) {
+      throw new AppError("You can only add students to a class where you are the class teacher.", 403);
+    }
+  }
+
+  let assignedTeacherId = data.assignedTeacherId || null;
+  if (teacher && !assignedTeacherId) assignedTeacherId = teacher._id;
+  if (assignedTeacherId) {
+    const t = await Teacher.findOne({ _id: assignedTeacherId, schoolId });
+    if (!t) throw new AppError("assignedTeacherId does not belong to your school", 400);
+    if (teacher && String(t._id) !== String(teacher._id)) {
+      throw new AppError("Faculty can only assign students to themselves.", 403);
+    }
+  }
+
+  return provisionAccount({
+    actor,
+    role: ROLES.STUDENT,
+    roleModel: "Student",
+    data,
+    dupCheck: async (sid) => {
+      if (await Student.exists({ schoolId: sid, rollNumber: data.rollNumber })) {
+        throw new AppError(`Roll number "${data.rollNumber}" is already used by another student.`, 400);
+      }
+    },
+    profileFields: {
+      firstName: data.firstName,
+      middleName: data.middleName || "",
+      lastName: data.lastName,
+      motherName: data.motherName || "",
+      gender: data.gender,
+      dateOfBirth: data.dateOfBirth,
+      gradeClass: data.gradeClass,
+      section: data.section || "A",
+      parentName: data.parentName || "",
+      contactEmail: lc(data.contactEmail),
+      parentPhone: data.parentPhone || "",
+      address: data.address || "",
+      rollNumber: data.rollNumber,
+      assignedTeacherId,
+    },
+  });
+}
+
+export async function createStaffAccount(actor, data) {
+  assertPrincipal(actor);
+  return provisionAccount({
+    actor,
+    role: ROLES.STAFF,
+    roleModel: "Staff",
+    data,
+    dupCheck: async (schoolId) => {
+      if (await Staff.exists({ schoolId, employeeId: data.employeeId })) {
+        throw new AppError(`Employee ID "${data.employeeId}" is already used by another staff member.`, 400);
+      }
+    },
+    profileFields: {
+      firstName: data.firstName,
+      lastName: data.lastName,
+      gender: data.gender,
+      phone: data.phone || "",
+      qualification: data.qualification || "",
+      experience: Number(data.experience) || 0,
+      staffType: data.staffType,
+      customTitle: data.customTitle || "",
+      department: data.department || "",
+      employeeId: data.employeeId,
+    },
+  });
+}
+
+/* ===========================
+   Listing (with password reveal)
+=========================== */
+
+export async function getSchoolTeachers(actor, { search, page, limit } = {}) {
+  // Faculty have no business reading other teachers' credentials: return an
+  // empty list (not a 403) so the shared accounts screen simply shows nothing.
+  if (actor.role === ROLES.TEACHER) {
+    return { items: [], page: 1, limit: 25, total: 0, totalPages: 0 };
+  }
+  const filter = { schoolId: schoolIdOf(actor.schoolId) };
+  if (search) {
+    const re = new RegExp(escapeRegex(String(search).slice(0, 100)), "i");
+    filter.$or = [{ firstName: re }, { lastName: re }, { employeeId: re }];
+  }
+  const result = await paginate(
+    Teacher.find(filter).populate("userId", USER_FIELDS).sort({ createdAt: -1 }),
+    { page, limit }
+  );
+  result.items = result.items.map(presentAccount);
+  return result;
+}
+
+export async function getSchoolStudents(actor, { search, page, limit } = {}) {
+  const { filter } = await studentScopeFilter(actor);
+  if (search) {
+    const re = new RegExp(escapeRegex(String(search).slice(0, 100)), "i");
+    const searchOr = [{ firstName: re }, { lastName: re }, { rollNumber: re }];
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, { $or: searchOr }];
+      delete filter.$or;
+    } else {
+      filter.$or = searchOr;
+    }
+  }
+  const result = await paginate(
+    Student.find(filter)
+      .populate("userId", USER_FIELDS)
+      .populate("assignedTeacherId", "firstName lastName employeeId slug")
+      .sort({ createdAt: -1 }),
+    { page, limit }
+  );
+  result.items = result.items.map(presentAccount);
+  return result;
+}
+
+export async function getSchoolStaff(actor, { search, page, limit, staffType } = {}) {
+  if (actor.role === ROLES.TEACHER) {
+    return { items: [], page: 1, limit: 25, total: 0, totalPages: 0 };
+  }
+  const filter = { schoolId: schoolIdOf(actor.schoolId) };
+  if (staffType) filter.staffType = String(staffType);
+  if (search) {
+    const re = new RegExp(escapeRegex(String(search).slice(0, 100)), "i");
+    filter.$or = [{ firstName: re }, { lastName: re }, { employeeId: re }];
+  }
+  const result = await paginate(
+    Staff.find(filter).populate("userId", USER_FIELDS).sort({ createdAt: -1 }),
+    { page, limit }
+  );
+  result.items = result.items.map(presentAccount);
+  return result;
+}
+
+/* ===========================
+   Password reset by the principal / assigned faculty
+=========================== */
+
+/**
+ * Issue a NEW temporary password for an account the actor manages, store it
+ * in the vault so it can be shown/exported, force a change on next login and
+ * sign the user out everywhere. Returns the plain temporary password once.
+ */
+export async function resetAccountPassword(actor, kind, slug) {
+  const schoolId = schoolIdOf(actor.schoolId);
+  let profile;
+  if (kind === "student") {
+    const { filter } = await studentScopeFilter(actor);
+    profile = await Student.findOne({ ...filter, slug });
+  } else {
+    assertPrincipal(actor);
+    const Model = kind === "teacher" ? Teacher : Staff;
+    profile = await Model.findOne({ slug, schoolId });
+  }
+  if (!profile) throw new AppError("Account not found", 404);
+
+  const tempPassword = generateTempPassword(12);
+  await User.findByIdAndUpdate(profile.userId, {
+    password: await hashPassword(tempPassword),
+    passwordEnc: encryptCredential(tempPassword),
+    mustChangePassword: true,
+    resetPasswordTokenHash: null,
+    resetPasswordExpires: null,
+  });
+  await RefreshToken.updateMany({ userId: profile.userId, revokedAt: null }, { revokedAt: new Date() });
+  return { temporaryPassword: tempPassword };
+}
+
+/* ===========================
+   Update
+=========================== */
+
+async function syncUserActive(userId, status) {
+  if (!status) return;
+  const active = status === "ACTIVE";
+  await User.findByIdAndUpdate(userId, { isActive: active });
+  if (!active) {
+    await RefreshToken.updateMany({ userId, revokedAt: null }, { revokedAt: new Date() });
+  }
+}
+
+async function applyContactEmail(schoolId, userId, newEmail) {
+  const email = lc(newEmail);
+  const clash = await User.findOne({ contactEmail: email, schoolId, _id: { $ne: userId } });
+  if (clash) throw new AppError("A user with this contact email already exists in your school.", 400);
+  await User.findByIdAndUpdate(userId, { contactEmail: email });
+  return email;
+}
+
+export async function updateTeacherAccount(actor, slug, patch) {
+  assertPrincipal(actor);
+  const schoolId = schoolIdOf(actor.schoolId);
+  const teacher = await Teacher.findOne({ slug, schoolId });
+  if (!teacher) throw new AppError("Teacher not found", 404);
+
+  if (patch.employeeId && patch.employeeId !== teacher.employeeId) {
+    if (await Teacher.exists({ schoolId, employeeId: patch.employeeId, _id: { $ne: teacher._id } })) {
+      throw new AppError(`Employee ID "${patch.employeeId}" is already used by another teacher.`, 400);
+    }
+  }
+  const allowed = ["firstName", "lastName", "gender", "phone", "qualification", "experience", "subjects", "status", "employeeId"];
+  for (const k of allowed) if (k in patch) teacher[k] = patch[k];
+  await teacher.save();
+
+  if (patch.contactEmail) await applyContactEmail(schoolId, teacher.userId, patch.contactEmail);
+  if (patch.firstName || patch.lastName) {
+    await User.findByIdAndUpdate(teacher.userId, { name: `${teacher.firstName} ${teacher.lastName}`.trim() });
+  }
+  await syncUserActive(teacher.userId, patch.status);
+  return teacher;
+}
+
+export async function updateStudentAccount(actor, slug, patch) {
+  const schoolId = schoolIdOf(actor.schoolId);
+  const { filter, teacher: actingTeacher } = await studentScopeFilter(actor);
+  const student = await Student.findOne({ ...filter, slug });
+  if (!student) throw new AppError("Student not found", 404);
+
+  if (patch.assignedTeacherId) {
+    if (actingTeacher) throw new AppError("Only the principal can reassign a student's faculty.", 403);
+    const t = await Teacher.findOne({ _id: patch.assignedTeacherId, schoolId });
+    if (!t) throw new AppError("assignedTeacherId does not belong to your school", 400);
+  }
+  if (actingTeacher && ("gradeClass" in patch || "section" in patch || "rollNumber" in patch)) {
+    throw new AppError("Only the principal can change a student's class, section or roll number.", 403);
+  }
+  if (patch.rollNumber && patch.rollNumber !== student.rollNumber) {
+    if (await Student.exists({ schoolId, rollNumber: patch.rollNumber, _id: { $ne: student._id } })) {
+      throw new AppError(`Roll number "${patch.rollNumber}" is already used by another student.`, 400);
+    }
+  }
+
+  const allowed = [
+    "firstName", "middleName", "lastName", "motherName", "gradeClass", "section",
+    "gender", "dateOfBirth", "parentName", "parentPhone", "address",
+    "assignedTeacherId", "status", "rollNumber",
+  ];
+  for (const k of allowed) if (k in patch) student[k] = patch[k];
+
+  // Keep Section linkage (the source of truth for rosters/attendance) in
+  // step with the class/section labels.
+  if ("gradeClass" in patch || "section" in patch) {
+    const section = await findSectionFor(schoolId, student.gradeClass, student.section);
+    student.sectionId = section ? section._id : null;
+    if (section) {
+      student.gradeClass = section.gradeClass;
+      student.section = section.section;
+    }
+  }
+  if (patch.contactEmail) {
+    student.parentEmail = await applyContactEmail(schoolId, student.userId, patch.contactEmail);
+  }
+  await student.save();
+
+  if (patch.firstName || patch.lastName) {
+    await User.findByIdAndUpdate(student.userId, { name: `${student.firstName} ${student.lastName}`.trim() });
+  }
+  await syncUserActive(student.userId, patch.status);
+  return student;
+}
+
+export async function updateStaffAccount(actor, slug, patch) {
+  assertPrincipal(actor);
+  const schoolId = schoolIdOf(actor.schoolId);
+  const staff = await Staff.findOne({ slug, schoolId });
+  if (!staff) throw new AppError("Staff member not found", 404);
+
+  if (patch.employeeId && patch.employeeId !== staff.employeeId) {
+    if (await Staff.exists({ schoolId, employeeId: patch.employeeId, _id: { $ne: staff._id } })) {
+      throw new AppError(`Employee ID "${patch.employeeId}" is already used by another staff member.`, 400);
+    }
+  }
+  const allowed = [
+    "firstName", "lastName", "gender", "phone", "qualification", "experience",
+    "staffType", "customTitle", "department", "status", "employeeId",
+  ];
+  for (const k of allowed) if (k in patch) staff[k] = patch[k];
+  await staff.save();
+
+  if (patch.contactEmail) await applyContactEmail(schoolId, staff.userId, patch.contactEmail);
+  if (patch.firstName || patch.lastName) {
+    await User.findByIdAndUpdate(staff.userId, { name: `${staff.firstName} ${staff.lastName}`.trim() });
+  }
+  await syncUserActive(staff.userId, patch.status);
+  return staff;
+}
+
+/* ===========================
+   Delete (with cleanup so nothing is left dangling)
+=========================== */
+
+export async function removeStaffAccount(actor, slug) {
+  assertPrincipal(actor);
+  const staff = await Staff.findOne({ slug, schoolId: schoolIdOf(actor.schoolId) });
+  if (!staff) throw new AppError("Staff member not found", 404);
+  await Staff.findByIdAndDelete(staff._id);
+  await RefreshToken.deleteMany({ userId: staff.userId });
+  await User.findByIdAndDelete(staff.userId);
+  return { message: "Staff account deleted successfully." };
+}
+
+export async function removeTeacherAccount(actor, slug) {
+  assertPrincipal(actor);
+  const schoolId = schoolIdOf(actor.schoolId);
+  const teacher = await Teacher.findOne({ slug, schoolId });
+  if (!teacher) throw new AppError("Teacher not found", 404);
+
+  // Section.classTeacherId is required: refuse instead of leaving a section
+  // pointing at a teacher that no longer exists.
+  const ledSections = await Section.find({ schoolId, classTeacherId: teacher._id, isActive: true }).select("gradeClass section");
+  if (ledSections.length > 0) {
+    const names = ledSections.map((s) => `${s.gradeClass}-${s.section}`).join(", ");
+    throw new AppError(
+      `Cannot delete: this teacher is the class teacher of ${names}. Assign another class teacher first.`,
+      400
+    );
+  }
+
+  await Student.updateMany({ assignedTeacherId: teacher._id }, { $set: { assignedTeacherId: null } });
+  await TeacherAssignment.deleteMany({ teacherId: teacher._id });
+  await TimetableSlot.deleteMany({ teacherId: teacher._id });
+  await Teacher.findByIdAndDelete(teacher._id);
+  await LeaveRequest.deleteMany({ applicantUserId: teacher.userId });
+  await RefreshToken.deleteMany({ userId: teacher.userId });
+  await User.findByIdAndDelete(teacher.userId);
+  return {
+    message: "Teacher account deleted. Assigned students were unassigned but kept active.",
+  };
+}
+
+export async function removeStudentAccount(actor, slug) {
+  assertPrincipal(actor);
+  const student = await Student.findOne({ slug, schoolId: schoolIdOf(actor.schoolId) });
+  if (!student) throw new AppError("Student not found", 404);
+
+  const sidv = student._id;
+  await Promise.all([
+    Attendance.deleteMany({ studentId: sidv }),
+    AssignmentSubmission.deleteMany({ studentId: sidv }),
+    StudyDiaryEntry.deleteMany({ studentId: sidv }),
+    ExamResult.deleteMany({ studentId: sidv }),
+    PerformanceEvent.deleteMany({ studentId: sidv }),
+    PerformanceRequest.deleteMany({ studentId: sidv }),
+    TeacherFeedback.deleteMany({ studentId: sidv }),
+    LeaveRequest.deleteMany({ applicantUserId: student.userId }),
+  ]);
+  await Student.findByIdAndDelete(sidv);
+  await RefreshToken.deleteMany({ userId: student.userId });
+  await User.findByIdAndDelete(student.userId);
+  return { message: "Student account deleted successfully." };
+}
+
+/* ===========================
+   School profile
+=========================== */
+export async function getSchoolProfile(schoolId) {
+  const school = await School.findById(schoolIdOf(schoolId));
+  if (!school) throw new AppError("School not found", 404);
+  return school;
+}
+
+export async function updateSchoolProfile(schoolId, patch) {
+  const school = await School.findById(schoolIdOf(schoolId));
+  if (!school) throw new AppError("School not found", 404);
+  const allowed = ["schoolName", "phone", "address", "logo"];
+  for (const k of allowed) if (k in patch) school[k] = patch[k];
+  await school.save();
+  return school;
 }

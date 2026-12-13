@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
 
 const leaveRequestSchema = new mongoose.Schema(
   {
@@ -78,12 +78,7 @@ leaveRequestSchema.index({ schoolId: 1, applicantRole: 1, status: 1 });
 leaveRequestSchema.index({ applicantUserId: 1, createdAt: -1 });
 
 leaveRequestSchema.statics.generateUniqueLeaveSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug: generateSlug("lve") });
-    if (!exists) return generateSlug("lve");
-  }
-  return generateSlug("lve") + generateSlug("lve").slice(4);
+  return uniqueSlug(this, "lve");
 };
 
 export default mongoose.models.LeaveRequest ||

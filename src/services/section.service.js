@@ -3,6 +3,11 @@ import Section from "../models/Section.js";
 import Teacher from "../models/Teacher.js";
 import Student from "../models/Student.js";
 import TeacherAssignment from "../models/TeacherAssignment.js";
+import { linkStudentsToSection } from "./roleProfile.service.js";
+
+function escapeRegex(s) {
+  return String(s).slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function targetSchoolId(schoolId) {
   return schoolId?._id || schoolId;
@@ -29,6 +34,9 @@ export async function createSection(schoolId, data) {
     subjects: data.subjects || [],
   });
 
+  // Pick up students who were enrolled before this section existed.
+  await linkStudentsToSection(section);
+
   return section;
 }
 
@@ -38,8 +46,8 @@ export async function getSchoolSections(schoolId, { search, page = 1, limit = 20
 
   if (search) {
     query.$or = [
-      { gradeClass: { $regex: search, $options: "i" } },
-      { section: { $regex: search, $options: "i" } },
+      { gradeClass: { $regex: escapeRegex(search), $options: "i" } },
+      { section: { $regex: escapeRegex(search), $options: "i" } },
     ];
   }
 
@@ -90,6 +98,9 @@ export async function updateSection(schoolId, slug, patch) {
 
   Object.assign(section, patch);
   await section.save();
+  if ("gradeClass" in patch || "section" in patch) {
+    await linkStudentsToSection(section);
+  }
   return section;
 }
 

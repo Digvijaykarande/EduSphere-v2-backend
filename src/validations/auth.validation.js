@@ -10,6 +10,7 @@ const emailField = z
 const passwordField = z
   .string()
   .min(8, "Password must be at least 8 characters")
+  .max(128, "Password must be at most 128 characters")
   .regex(/[A-Z]/, "Must contain at least one uppercase letter")
   .regex(/[a-z]/, "Must contain at least one lowercase letter")
   .regex(/[0-9]/, "Must contain at least one number");
@@ -17,16 +18,22 @@ const passwordField = z
 // --- registration: principal self-asserts email. (Alias migration deferred.) ---
 
 export const registerSchoolSchema = z.object({
-  schoolName: z.string().min(3, "School name must be at least 3 characters"),
+  schoolName: z.string().trim().min(3, "School name must be at least 3 characters").max(120),
   schoolCode: z
     .string()
+    .trim()
     .min(2, "School code must be at least 2 characters")
+    .max(20)
+    .regex(/^[A-Za-z0-9_-]+$/, "School code may only contain letters, numbers, - and _")
     .transform((val) => val.toUpperCase()),
   emailDomain: z
     .string()
+    .trim()
     .min(3, "Email domain must be valid (e.g. greenwood.edu)")
+    .max(100)
+    .regex(/^(?!-)[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/, "Email domain must be valid (e.g. greenwood.edu)")
     .transform((val) => val.toLowerCase()),
-  name: z.string().min(2, "Principal/Admin name must be at least 2 characters"),
+  name: z.string().trim().min(2, "Principal/Admin name must be at least 2 characters").max(100),
   email: emailField,
   password: passwordField,
 });
@@ -34,7 +41,7 @@ export const registerSchoolSchema = z.object({
 export const loginSchema = z.object({
   // identifier may be login alias OR contactEmail
   email: emailField,
-  password: z.string().min(1, "Password is required"),
+  password: z.string().min(1, "Password is required").max(200),
 });
 
 export const forgotPasswordSchema = z.object({

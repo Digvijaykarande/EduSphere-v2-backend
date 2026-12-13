@@ -1,19 +1,5 @@
 import { Router } from "express";
-import {
-  createTeacher,
-  getTeachers,
-  updateTeacher,
-  deleteTeacher,
-  createStudent,
-  getStudents,
-  updateStudent,
-  deleteStudent,
-  createStaff,
-  getStaff,
-  updateStaff,
-  deleteStaff,
-  updateSchool,
-} from "../controllers/school.controller.js";
+import { getSchool, updateSchool } from "../controllers/school.controller.js";
 import {
   createSectionHandler,
   getSections,
@@ -50,23 +36,8 @@ const router = Router();
 router.use(protect);
 router.use(authorizeRoles(ROLES.SCHOOL, ROLES.SUPER_ADMIN));
 
-// Teacher management — identified by slug, not _id.
-router.post("/teachers", createTeacher);
-router.get("/teachers", getTeachers);
-router.patch("/teachers/:slug", updateTeacher);
-router.delete("/teachers/:slug", deleteTeacher);
-
-// Student management — symmetric.
-router.post("/students", createStudent);
-router.get("/students", getStudents);
-router.patch("/students/:slug", updateStudent);
-router.delete("/students/:slug", deleteStudent);
-
-// Staff management (Lab Assistant, Librarian, Cashier, etc.) — symmetric.
-router.post("/staff", createStaff);
-router.get("/staff", getStaff);
-router.patch("/staff/:slug", updateStaff);
-router.delete("/staff/:slug", deleteStaff);
+// Teacher / student / staff account management lives in accounts.routes.js
+// (shared with faculty for their own students).
 
 // Sections (Class 10 - Section A, etc.) — identified by slug.
 router.post("/sections", createSectionHandler);
@@ -97,6 +68,7 @@ router.delete("/wings/:slug", deleteWingHandler);
 router.post("/wings/reorder", reorderWingsHandler);
 
 // School profile.
+router.get("/profile", getSchool);
 router.patch("/profile", updateSchool);
 
 export default router;

@@ -68,9 +68,13 @@ export const login = asyncHandler(async (req, res) => {
 export const me = asyncHandler(async (req, res) => {
   const user = req.user.toObject();
   delete user.password;
+  delete user.passwordEnc;
+  delete user.metadata;
+  delete user.verificationToken;
+  delete user.resetPasswordTokenHash;
 
   if (user.schoolId && typeof user.schoolId === "object") {
-    user.school = user.schoolId;
+    user.school = { ...user.schoolId, name: user.schoolId.schoolName };
     user.emailDomain = user.schoolId.emailDomain;
     user.schoolId = user.schoolId._id;
   }

@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { ROLES } from "./constants.js";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
 
 const userSchema = new mongoose.Schema(
   {
@@ -30,6 +30,14 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: true,
+      select: false,
+    },
+    // AES-256-GCM encrypted copy of the current password, for the principal /
+    // assigned-faculty "reveal password" feature (see utils/credentialVault.js).
+    // Never returned by default; only the account-listing service reads it.
+    passwordEnc: {
+      type: String,
+      default: null,
       select: false,
     },
     role: {
@@ -118,14 +126,7 @@ const userSchema = new mongoose.Schema(
  * Slugs are NEVER recycled — once allocated, the User row keeps it forever.
  */
 userSchema.statics.generateUniqueUserSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const slug = generateSlug("usr");
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug });
-    if (!exists) return slug;
-  }
-  // Fallback: longer suffix for extreme collision pressure.
-  return generateSlug("usr") + generateSlug("usr").slice(4);
+  return uniqueSlug(this, "usr");
 };
 
 export default mongoose.models.User || mongoose.model("User", userSchema);

@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
 
 const attachmentSchema = new mongoose.Schema(
   {
@@ -79,12 +79,7 @@ const assignmentSchema = new mongoose.Schema(
 assignmentSchema.index({ schoolId: 1, sectionId: 1, dueDate: 1 });
 
 assignmentSchema.statics.generateUniqueAssignmentSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug: generateSlug("asg") });
-    if (!exists) return generateSlug("asg");
-  }
-  return generateSlug("asg") + generateSlug("asg").slice(4);
+  return uniqueSlug(this, "asg");
 };
 
 export default mongoose.models.Assignment || mongoose.model("Assignment", assignmentSchema);

@@ -14,6 +14,8 @@ function parseTtlMs(value, fallbackMs) {
   return n * mult;
 }
 
+const isProduction = process.env.NODE_ENV === "production";
+
 const env = {
   PORT: process.env.PORT || 5000,
   MONGODB_URI:
@@ -37,6 +39,23 @@ const env = {
     process.env.JWT_REFRESH_EXPIRES_IN,
     7 * 86_400_000
   ),
+
+  // --- Credential vault ---
+  // Key used to AES-256-GCM encrypt the copy of each user's password that the
+  // principal (and a student's assigned faculty) may reveal and hand out.
+  // Any string works (it is run through SHA-256). Keep it secret and STABLE:
+  // changing it makes previously stored passwords unreadable.
+  CREDENTIAL_ENCRYPTION_KEY: process.env.CREDENTIAL_ENCRYPTION_KEY || "",
+
+  // When "true", principal-invited users must click the e-mailed verification
+  // link before they can sign in. Default is off: the principal hands the
+  // credentials over, so a blocked/undelivered e-mail must not lock the user out.
+  REQUIRE_EMAIL_VERIFICATION: process.env.REQUIRE_EMAIL_VERIFICATION === "true",
+
+  // Dev-only convenience: return the password-reset token in the API response.
+  // Never honoured in production.
+  EXPOSE_DEV_RESET_TOKEN:
+    !isProduction && process.env.EXPOSE_DEV_RESET_TOKEN === "true",
 
   // --- One-time tokens (verification, password reset) ---
   EMAIL_VERIFICATION_TTL: process.env.EMAIL_VERIFICATION_TTL || "24h",
@@ -66,5 +85,27 @@ const env = {
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || "",
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || "",
 };
+
+// --- Fail fast on unsafe production configuration -------------------------
+if (isProduction) {
+  const weak = (v) => !v || /change_me|dev_only|replace_me/i.test(v);
+  const problems = [];
+  if (weak(process.env.JWT_ACCESS_SECRET) || (process.env.JWT_ACCESS_SECRET || "").length < 32)
+    problems.push("JWT_ACCESS_SECRET must be set to a random string of 32+ characters");
+  if (weak(process.env.JWT_REFRESH_SECRET) || (process.env.JWT_REFRESH_SECRET || "").length < 32)
+    problems.push("JWT_REFRESH_SECRET must be set to a random string of 32+ characters");
+  if (process.env.JWT_ACCESS_SECRET && process.env.JWT_ACCESS_SECRET === process.env.JWT_REFRESH_SECRET)
+    problems.push("JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ");
+  if (!process.env.CREDENTIAL_ENCRYPTION_KEY || process.env.CREDENTIAL_ENCRYPTION_KEY.length < 16)
+    problems.push("CREDENTIAL_ENCRYPTION_KEY must be set (16+ characters)");
+  if (problems.length) {
+    console.error("Refusing to start in production:\n - " + problems.join("\n - "));
+    process.exit(1);
+  }
+} else if (!process.env.CREDENTIAL_ENCRYPTION_KEY) {
+  console.warn(
+    "CREDENTIAL_ENCRYPTION_KEY not set - using a key derived from JWT_ACCESS_SECRET (development only)."
+  );
+}
 
 export default env;

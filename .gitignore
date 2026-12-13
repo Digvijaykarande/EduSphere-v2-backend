@@ -9,3 +9,8 @@
 !.yarn/releases
 !.yarn/versions
 .env
+
+# secrets
+.env
+.env.*
+!.env.example

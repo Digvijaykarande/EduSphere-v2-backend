@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
-import { generateSlug } from "../utils/slug.js";
+import { uniqueSlug } from "../utils/slug.js";
+import { INSTITUTION_TYPES, PLANS } from "./constants.js";
 
 const schoolSchema = new mongoose.Schema(
   {
@@ -50,17 +51,36 @@ const schoolSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+
+    // ---- Multi-tenant configuration (managed by the platform admin) ----
+    institutionType: {
+      type: String,
+      enum: INSTITUTION_TYPES,
+      default: "SCHOOL",
+    },
+    city: { type: String, default: "", trim: true },
+    state: { type: String, default: "", trim: true },
+    country: { type: String, default: "", trim: true },
+    website: { type: String, default: "", trim: true },
+    // Commercial plan + hard limits. 0 = unlimited. validUntil null = no expiry.
+    subscription: {
+      plan: { type: String, enum: PLANS, default: "TRIAL" },
+      validUntil: { type: Date, default: null },
+      maxStudents: { type: Number, default: 0, min: 0 },
+      maxTeachers: { type: Number, default: 0, min: 0 },
+    },
+    // Feature flags: { attendance: true, exams: false, ... }. Missing = enabled.
+    modules: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // Why it was suspended / internal remarks. Never shown to the school.
+    suspendedReason: { type: String, default: "" },
+    adminNotes: { type: String, default: "" },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }
 );
 
 schoolSchema.statics.generateUniqueSchoolSlug = async function () {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await this.exists({ slug: generateSlug("sch") });
-    if (!exists) return generateSlug("sch");
-  }
-  return generateSlug("sch") + generateSlug("sch").slice(4);
+  return uniqueSlug(this, "sch");
 };
 
 export default mongoose.models.School || mongoose.model("School", schoolSchema);
