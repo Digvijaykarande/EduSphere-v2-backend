@@ -22,7 +22,7 @@ import PerformanceRequest from "../models/PerformanceRequest.js";
 import TeacherFeedback from "../models/TeacherFeedback.js";
 import LeaveRequest from "../models/LeaveRequest.js";
 import RefreshToken from "../models/RefreshToken.js";
-import { ROLES } from "../models/constants.js";
+import { ROLES, STAFF_TYPES } from "../models/constants.js";
 import { createRoleProfile, findSectionFor } from "./roleProfile.service.js";
 
 /* ===========================
@@ -34,6 +34,40 @@ const lc = (v) => String(v || "").trim().toLowerCase();
 
 function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const MIN_EMPLOYEE_NUMBER = 102; // EMP-101 is reserved for the director
+
+function parseEmpNumber(empId) {
+  const m = String(empId || "").trim().match(/^EMP[-_]?0*(\d+)$/i);
+  return m ? Number(m[1]) : null;
+}
+
+async function generateNextEmployeeId(schoolId) {
+  const [teachers, staff] = await Promise.all([
+    Teacher.find({ schoolId }).select("employeeId").lean(),
+    Staff.find({ schoolId }).select("employeeId").lean(),
+  ]);
+
+  let maxNum = MIN_EMPLOYEE_NUMBER - 1;
+  for (const doc of [...teachers, ...staff]) {
+    const num = parseEmpNumber(doc?.employeeId);
+    if (num !== null && num > maxNum) {
+      maxNum = num;
+    }
+  }
+
+  let candidateNum = Math.max(MIN_EMPLOYEE_NUMBER, maxNum + 1);
+  while (true) {
+    const candidateId = `EMP-${candidateNum}`;
+    // eslint-disable-next-line no-await-in-loop
+    const [inTeacher, inStaff] = await Promise.all([
+      Teacher.exists({ schoolId, employeeId: candidateId }),
+      Staff.exists({ schoolId, employeeId: candidateId }),
+    ]);
+    if (!inTeacher && !inStaff) return candidateId;
+    candidateNum += 1;
+  }
 }
 
 function verificationTtlMs() {
@@ -191,7 +225,7 @@ async function provisionAccount({ actor, role, roleModel, data, profileFields, d
   try {
     profile = await createRoleProfile(user, { roleModel, schoolId, ...profileFields });
   } catch (err) {
-    await User.findByIdAndDelete(user._id).catch(() => {});
+    await User.findByIdAndDelete(user._id).catch(() => { });
     throw err;
   }
   user.roleProfileId = profile._id;
@@ -230,14 +264,22 @@ async function provisionAccount({ actor, role, roleModel, data, profileFields, d
 
 export async function createTeacherAccount(actor, data) {
   assertPrincipal(actor);
+  const schoolId = schoolIdOf(actor.schoolId);
+  const explicitEmpId = data.employeeId?.trim() || undefined;
+  const employeeId = explicitEmpId || (await generateNextEmployeeId(schoolId));
+
   return provisionAccount({
     actor,
     role: ROLES.TEACHER,
     roleModel: "Teacher",
     data,
-    dupCheck: async (schoolId) => {
-      if (await Teacher.exists({ schoolId, employeeId: data.employeeId })) {
-        throw new AppError(`Employee ID "${data.employeeId}" is already used by another teacher.`, 400);
+    dupCheck: async (sid) => {
+      const [inTeacher, inStaff] = await Promise.all([
+        Teacher.exists({ schoolId: sid, employeeId }),
+        Staff.exists({ schoolId: sid, employeeId }),
+      ]);
+      if (inTeacher || inStaff) {
+        throw new AppError(`Employee ID "${employeeId}" is already used by another employee.`, 400);
       }
     },
     profileFields: {
@@ -248,7 +290,8 @@ export async function createTeacherAccount(actor, data) {
       qualification: data.qualification || "",
       experience: Number(data.experience) || 0,
       subjects: data.subjects || [],
-      employeeId: data.employeeId,
+      department: data.department || "",
+      employeeId,
     },
   });
 }
@@ -275,6 +318,8 @@ export async function createStudentAccount(actor, data) {
     }
   }
 
+  const fatherName = data.fatherName ?? data.middleName ?? "";
+
   return provisionAccount({
     actor,
     role: ROLES.STUDENT,
@@ -287,7 +332,8 @@ export async function createStudentAccount(actor, data) {
     },
     profileFields: {
       firstName: data.firstName,
-      middleName: data.middleName || "",
+      fatherName,
+      middleName: fatherName,
       lastName: data.lastName,
       motherName: data.motherName || "",
       gender: data.gender,
@@ -306,14 +352,23 @@ export async function createStudentAccount(actor, data) {
 
 export async function createStaffAccount(actor, data) {
   assertPrincipal(actor);
+  const schoolId = schoolIdOf(actor.schoolId);
+  const explicitEmpId = data.employeeId?.trim() || undefined;
+  const employeeId = explicitEmpId || (await generateNextEmployeeId(schoolId));
+  const staffType = data.staffType || STAFF_TYPES.OTHER;
+
   return provisionAccount({
     actor,
     role: ROLES.STAFF,
     roleModel: "Staff",
     data,
-    dupCheck: async (schoolId) => {
-      if (await Staff.exists({ schoolId, employeeId: data.employeeId })) {
-        throw new AppError(`Employee ID "${data.employeeId}" is already used by another staff member.`, 400);
+    dupCheck: async (sid) => {
+      const [inTeacher, inStaff] = await Promise.all([
+        Teacher.exists({ schoolId: sid, employeeId }),
+        Staff.exists({ schoolId: sid, employeeId }),
+      ]);
+      if (inTeacher || inStaff) {
+        throw new AppError(`Employee ID "${employeeId}" is already used by another employee.`, 400);
       }
     },
     profileFields: {
@@ -323,10 +378,10 @@ export async function createStaffAccount(actor, data) {
       phone: data.phone || "",
       qualification: data.qualification || "",
       experience: Number(data.experience) || 0,
-      staffType: data.staffType,
+      staffType,
       customTitle: data.customTitle || "",
       department: data.department || "",
-      employeeId: data.employeeId,
+      employeeId,
     },
   });
 }
@@ -494,11 +549,13 @@ export async function updateStudentAccount(actor, slug, patch) {
   }
 
   const allowed = [
-    "firstName", "middleName", "lastName", "motherName", "gradeClass", "section",
+    "firstName", "fatherName", "middleName", "lastName", "motherName", "gradeClass", "section",
     "gender", "dateOfBirth", "parentName", "parentPhone", "address",
     "assignedTeacherId", "status", "rollNumber",
   ];
   for (const k of allowed) if (k in patch) student[k] = patch[k];
+  if ("fatherName" in patch && !("middleName" in patch)) student.middleName = patch.fatherName;
+  if ("middleName" in patch && !("fatherName" in patch)) student.fatherName = patch.middleName;
 
   // Keep Section linkage (the source of truth for rosters/attendance) in
   // step with the class/section labels.

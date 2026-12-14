@@ -56,6 +56,10 @@ const teacherSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    department: {
+      type: String,
+      default: "",
+    },
     joiningDate: {
       type: Date,
       default: Date.now,

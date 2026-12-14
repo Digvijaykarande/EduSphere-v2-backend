@@ -19,6 +19,7 @@ import teacherFeedbackRoutes from "./src/routes/teacherFeedback.routes.js";
 import accountsRoutes from "./src/routes/accounts.routes.js";
 import adminRoutes from "./src/routes/admin.routes.js";
 import publicRoutes from "./src/routes/public.routes.js";
+import catalogRoutes from "./src/routes/catalog.routes.js";
 import { requireModule, maintenanceGate } from "./src/middleware/platform.middleware.js";
 import { sanitizeInput } from "./src/middleware/sanitize.js";
 import { errorHandler } from "./src/middleware/error.middleware.js";
@@ -130,6 +131,7 @@ app.use(
 );
 // Teacher/student/staff account management is shared with faculty (own
 // students only), so it is mounted before the SCHOOL-only router below.
+app.use("/api/school/catalog", catalogRoutes);
 app.use("/api/school", accountsRoutes);
 app.use("/api/school", schoolRoutes);
 app.use("/api/student", studentRoutes);

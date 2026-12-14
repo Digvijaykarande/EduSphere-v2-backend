@@ -6,6 +6,7 @@ import Teacher from "../models/Teacher.js";
 import TeacherAssignment from "../models/TeacherAssignment.js";
 import { generateSlug } from "../utils/slug.js";
 import { assertTeacherCanMark } from "./teacherAssignment.service.js";
+import { getCatalogCounts } from "./catalog.service.js";
 
 function targetSchoolId(schoolId) {
   return schoolId?._id || schoolId;
@@ -322,10 +323,11 @@ export async function getSchoolStats(schoolId) {
   const sid = targetSchoolId(schoolId);
   const today = normalizeToDay(new Date());
 
-  const [totalTeachers, totalStudents, totalSections] = await Promise.all([
+  const [totalTeachers, totalStudents, totalSections, catalog] = await Promise.all([
     Teacher.countDocuments({ schoolId: sid, status: "ACTIVE" }),
     Student.countDocuments({ schoolId: sid, status: "ACTIVE" }),
     Section.countDocuments({ schoolId: sid, isActive: true }),
+    getCatalogCounts(sid),
   ]);
 
   // Distinct teachers who have marked at least one attendance record today —
@@ -359,6 +361,8 @@ export async function getSchoolStats(schoolId) {
     totalTeachers,
     totalStudents,
     totalSections,
+    totalDepartments: catalog.totalDepartments,
+    totalCourses: catalog.totalCourses,
     teachersMarkedToday: teachersMarkedTodayIds.length,
     avgAttendancePct7d: avgAttendancePct,
   };
