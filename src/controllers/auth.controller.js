@@ -1,3 +1,4 @@
+import { getMyProfile, updateMyProfile } from "../services/profile.service.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import {
@@ -164,4 +165,14 @@ export const verifyEmail = asyncHandler(async (req, res) => {
     user: result.user,
     mustChangePassword: result.mustChangePassword,
   });
+});
+
+export const getProfile = asyncHandler(async (req, res) => {
+  const profile = await getMyProfile(req.user);
+  return ApiResponse.success(res, "Profile retrieved", { profile });
+});
+
+export const updateProfile = asyncHandler(async (req, res) => {
+  const profile = await updateMyProfile(req.user, req.body || {});
+  return ApiResponse.success(res, "Profile updated", { profile });
 });

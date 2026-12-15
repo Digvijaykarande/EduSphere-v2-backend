@@ -27,13 +27,7 @@ const domain = z
 
 export const createSchoolSchema = z.object({
   schoolName: str(120, 3),
-  schoolCode: z
-    .string()
-    .trim()
-    .min(2)
-    .max(20)
-    .regex(/^[A-Za-z0-9_-]+$/, "School code may only contain letters, numbers, - and _")
-    .transform((v) => v.toUpperCase()),
+  // schoolCode is generated automatically (see idGenerator.service.js)
   emailDomain: domain,
   institutionType: z.enum(INSTITUTION_TYPES).default("SCHOOL"),
   phone: str(20).optional(),

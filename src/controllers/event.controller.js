@@ -1,5 +1,6 @@
 // src/controllers/event.controller.js
 import Event, { CATEGORY_OPTIONS } from "../models/events.js";
+import { safeNotify, notifyRoles } from "../services/notification.service.js";
 
 // Roles allowed to create/update/delete events. Viewing is open to any
 // authenticated user in the school (student, teacher, principal/school, parent).
@@ -9,7 +10,11 @@ import Event, { CATEGORY_OPTIONS } from "../models/events.js";
 const MANAGE_ROLES = ["SCHOOL", "TEACHER"];
 
 function canManageEvents(user) {
-  return !!user && MANAGE_ROLES.includes(user.role);
+  if (!user) return false;
+  return (
+    MANAGE_ROLES.includes(user.role) ||
+    (Array.isArray(user.permissions) && user.permissions.includes("MANAGE_EVENTS"))
+  );
 }
 
 // `protect` populates req.user.schoolId (into { _id, schoolName, ... }), so
@@ -84,6 +89,15 @@ export async function createEvent(req, res, next) {
         category === "Other" ? (customCategoryLabel || "").trim() : "",
       createdBy: req.user._id,
     });
+
+    await safeNotify(() =>
+      notifyRoles(
+        getSchoolId(req.user),
+        ["SCHOOL", "TEACHER", "STUDENT", "STAFF"],
+        { type: "event", title: `New event: ${event.title}`, body: `${event.date} · ${event.location}`, link: "/dashboard/events" },
+        req.user._id
+      )
+    );
 
     res.status(201).json({ data: event });
   } catch (err) {

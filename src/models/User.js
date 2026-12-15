@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ROLES } from "./constants.js";
+import { ROLES, PERMISSION_KEYS } from "./constants.js";
 import { uniqueSlug } from "../utils/slug.js";
 
 const userSchema = new mongoose.Schema(
@@ -39,6 +39,24 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
       select: false,
+    },
+    // Extra authorities delegated by the principal (teachers / staff only).
+    permissions: {
+      type: [String],
+      enum: PERMISSION_KEYS,
+      default: [],
+    },
+    // Self-service profile fields (everything else comes from the role profile).
+    profile: {
+      phone: { type: String, default: "", trim: true, maxlength: 20 },
+      address: { type: String, default: "", trim: true, maxlength: 300 },
+      bio: { type: String, default: "", trim: true, maxlength: 500 },
+      avatarUrl: { type: String, default: "", trim: true, maxlength: 500 },
+      // Used by principals / admins who have no Teacher or Staff record.
+      department: { type: String, default: "", trim: true, maxlength: 80 },
+      reportingTo: { type: String, default: "", trim: true, maxlength: 80 },
+      qualification: { type: String, default: "", trim: true, maxlength: 120 },
+      experience: { type: String, default: "", trim: true, maxlength: 40 },
     },
     role: {
       type: String,

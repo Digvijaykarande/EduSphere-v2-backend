@@ -4,6 +4,7 @@ import Teacher from "../models/Teacher.js";
 import Student from "../models/Student.js";
 import TeacherAssignment from "../models/TeacherAssignment.js";
 import { linkStudentsToSection } from "./roleProfile.service.js";
+import { assignClassTeacher, ensureClassTeacherRow } from "./teacherAssignment.service.js";
 
 function escapeRegex(s) {
   return String(s).slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -36,6 +37,8 @@ export async function createSection(schoolId, data) {
 
   // Pick up students who were enrolled before this section existed.
   await linkStudentsToSection(section);
+  // Show the class teacher in Teacher Allocation too.
+  await ensureClassTeacherRow(sid, section._id, section.classTeacherId);
 
   return section;
 }
@@ -96,8 +99,12 @@ export async function updateSection(schoolId, slug, patch) {
     }
   }
 
+  const newTeacher = patch.classTeacherId;
+  const changedTeacher = newTeacher && String(newTeacher) !== String(section.classTeacherId);
+  delete patch.classTeacherId;
   Object.assign(section, patch);
   await section.save();
+  if (changedTeacher) await assignClassTeacher(sid, section._id, newTeacher);
   if ("gradeClass" in patch || "section" in patch) {
     await linkStudentsToSection(section);
   }

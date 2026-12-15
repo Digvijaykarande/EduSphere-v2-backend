@@ -49,6 +49,33 @@ export const MODULES = {
 };
 export const MODULE_KEYS = Object.keys(MODULES);
 
+// Extra authorities a principal can delegate to a teacher / staff member.
+// The principal always has all of them; nobody can grant what they cannot do.
+export const PERMISSIONS = {
+  MANAGE_ACCOUNTS: {
+    label: "Manage accounts",
+    description: "Create and edit student, teacher and staff accounts, view and reset their passwords (no deleting).",
+  },
+  MANAGE_ACADEMICS: {
+    label: "Plan academics",
+    description: "Create classes & sections, wings, allocate teachers and build timetables.",
+  },
+  MANAGE_EVENTS: {
+    label: "Manage events",
+    description: "Create, edit and delete events on the institution calendar.",
+  },
+};
+export const PERMISSION_KEYS = Object.keys(PERMISSIONS);
+
+// Roles a teacher can hold for a class (a teacher may hold several for one section).
+export const ASSIGNMENT_ROLES = {
+  SUBJECT_TEACHER: "Subject teacher",
+  CLASS_TEACHER: "Class teacher",
+  MENTOR: "Mentor",
+  CO_TEACHER: "Co-teacher",
+};
+export const ASSIGNMENT_ROLE_KEYS = Object.keys(ASSIGNMENT_ROLES);
+
 export const MESSAGES = {
   LOGIN_SUCCESS: "Login successful",
   REGISTER_SUCCESS: "Registration successful",

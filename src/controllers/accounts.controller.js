@@ -22,7 +22,10 @@ import {
   updateStudentAccount,
   updateStaffAccount,
   resetAccountPassword,
+  setAccountPermissions,
+  getSectionOptions,
 } from "../services/school.service.js";
+import { getSubjectCatalog } from "../services/structure.service.js";
 
 const slugParam = (req) => String(req.params.slug || "");
 
@@ -94,3 +97,18 @@ const resetFor = (kind) =>
 export const resetTeacherPassword = resetFor("teacher");
 export const resetStudentPassword = resetFor("student");
 export const resetStaffPassword = resetFor("staff");
+
+const permsFor = (kind) =>
+  asyncHandler(async (req, res) => {
+    const list = Array.isArray(req.body?.permissions) ? req.body.permissions.map(String) : [];
+    const result = await setAccountPermissions(req.user, kind, slugParam(req), list);
+    return ApiResponse.success(res, "Permissions updated", result);
+  });
+export const setTeacherPermissions = permsFor("teacher");
+export const setStaffPermissions = permsFor("staff");
+
+export const sectionOptions = asyncHandler(async (req, res) =>
+  ApiResponse.success(res, "Section options", await getSectionOptions(req.user)));
+
+export const subjectCatalog = asyncHandler(async (req, res) =>
+  ApiResponse.success(res, "Subjects", { subjects: await getSubjectCatalog(req.user.schoolId) }));

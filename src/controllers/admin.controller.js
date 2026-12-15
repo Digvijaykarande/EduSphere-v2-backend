@@ -10,6 +10,7 @@ export const catalog = asyncHandler(async (_req, res) => ok(res, "Catalog", svc.
 export const overview = asyncHandler(async (_req, res) => ok(res, "Overview", await svc.getOverview()));
 
 // Schools
+export const previewCode = asyncHandler(async (req, res) => ok(res, "Code preview", await svc.previewCode({ name: req.query.name, type: req.query.type })));
 export const listSchools = asyncHandler(async (req, res) => ok(res, "Institutions", await svc.listSchools(req.query)));
 export const getSchool = asyncHandler(async (req, res) => ok(res, "Institution", await svc.getSchoolDetail(slug(req))));
 export const createSchool = asyncHandler(async (req, res) => {

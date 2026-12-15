@@ -19,6 +19,8 @@ import teacherFeedbackRoutes from "./src/routes/teacherFeedback.routes.js";
 import accountsRoutes from "./src/routes/accounts.routes.js";
 import adminRoutes from "./src/routes/admin.routes.js";
 import publicRoutes from "./src/routes/public.routes.js";
+import searchRoutes from "./src/routes/search.routes.js";
+import notificationRoutes from "./src/routes/notification.routes.js";
 import { requireModule, maintenanceGate } from "./src/middleware/platform.middleware.js";
 import { sanitizeInput } from "./src/middleware/sanitize.js";
 import { errorHandler } from "./src/middleware/error.middleware.js";
@@ -113,6 +115,8 @@ app.use("/api/auth/register-school", registerSchoolLimiter);
 // API
 app.use("/api/auth", authRoutes);
 app.use("/api/public", publicRoutes);
+app.use("/api/search", searchRoutes);
+app.use("/api/notifications", notificationRoutes);
 // Platform administration (SUPER_ADMIN only - enforced inside the router).
 app.use("/api/admin", adminRoutes);
 // More-specific /api/school/* mounts MUST come before /api/school (schoolRoutes),
@@ -156,7 +160,19 @@ app.use(errorHandler);
 
 const PORT = env.PORT;
 
-connectDB().then(() => {
+connectDB().then(async () => {
+  // One-time, idempotent data fix: teacher allocations created before the
+  // multi-role update have no `roles` field and would not match role filters.
+  try {
+    const { default: TeacherAssignment } = await import("./src/models/TeacherAssignment.js");
+    const r = await TeacherAssignment.collection.updateMany(
+      { roles: { $exists: false } },
+      { $set: { roles: ["SUBJECT_TEACHER"] } }
+    );
+    if (r.modifiedCount) console.log(`Migrated ${r.modifiedCount} teacher allocation(s) to roles.`);
+  } catch (err) {
+    console.warn("Allocation role migration skipped:", err.message);
+  }
   app.listen(PORT, () => {
     console.log(`EduSphere Express Server running on http://localhost:${PORT}`);
     console.log(`Environment: ${env.NODE_ENV}`);

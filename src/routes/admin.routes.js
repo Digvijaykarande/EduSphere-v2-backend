@@ -14,6 +14,7 @@ router.use(protect, authorizeRoles(ROLES.SUPER_ADMIN));
 router.get("/catalog", c.catalog);
 router.get("/overview", c.overview);
 
+router.get("/schools/preview-code", c.previewCode);
 router.get("/schools", c.listSchools);
 router.post("/schools", c.createSchool);
 router.get("/schools/:slug", c.getSchool);

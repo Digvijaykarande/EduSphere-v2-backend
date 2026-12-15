@@ -1,3 +1,4 @@
+import { safeNotify, notifySectionStudents } from "../services/notification.service.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import {
@@ -26,6 +27,14 @@ export const createExamHandler = asyncHandler(async (req, res) => {
     req.user._id,
     isTeacher(req),
     data
+  );
+  await safeNotify(() =>
+    notifySectionStudents(req.user.schoolId, exam.sections, {
+      type: "exam",
+      title: `Exam scheduled: ${exam.title}`,
+      body: exam.subject || "",
+      link: "/dashboard/exams",
+    })
   );
   return ApiResponse.success(res, "Exam created", { exam }, 201);
 });
@@ -94,6 +103,14 @@ export const getResultsQueueHandler = asyncHandler(async (req, res) => {
 
 export const publishResultsHandler = asyncHandler(async (req, res) => {
   const exam = await examService.publishResults(req.user.schoolId, idParam(req), actorFrom(req));
+  await safeNotify(() =>
+    notifySectionStudents(req.user.schoolId, exam.sections, {
+      type: "exam",
+      title: `Results published: ${exam.title}`,
+      body: exam.subject || "",
+      link: "/dashboard/exams",
+    })
+  );
   return ApiResponse.success(res, "Results published", { exam });
 });
 

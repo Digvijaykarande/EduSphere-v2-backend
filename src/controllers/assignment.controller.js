@@ -13,12 +13,21 @@ import {
   submitAssignment,
   gradeSubmission,
 } from "../services/assignment.service.js";
+import { safeNotify, notifySectionStudents } from "../services/notification.service.js";
 
 // --- Teacher ---
 
 export const createAssignmentHandler = asyncHandler(async (req, res) => {
   const data = createAssignmentSchema.parse(req.body);
   const assignment = await createAssignment(req.user.schoolId, req.user._id, data);
+  await safeNotify(() =>
+    notifySectionStudents(req.user.schoolId, assignment.sectionId, {
+      type: "assignment",
+      title: `New assignment: ${assignment.title}`,
+      body: assignment.subject ? `${assignment.subject}` : "",
+      link: "/dashboard/academics",
+    })
+  );
   return ApiResponse.success(res, "Assignment created", { assignment }, 201);
 });
 

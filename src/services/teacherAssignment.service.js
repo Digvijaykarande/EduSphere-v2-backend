@@ -17,35 +17,89 @@ async function assertBelongsToSchool(sid, teacherId, sectionId) {
   return { teacher, section };
 }
 
+const TEACHING = ["SUBJECT_TEACHER", "CO_TEACHER"];
+
 /**
- * Create an assignment, or — if this (teacher, section) pair already has a
- * row — merge in the new subjects rather than erroring. This matches the
- * "click subjects, then add" allocation-modal UX, where a teacher's subject
- * list for a section can grow over multiple submissions.
+ * Keep Section.classTeacherId (source of truth for "who is the class teacher")
+ * and the CLASS_TEACHER role on assignment rows in step: only one teacher per
+ * section can hold it, and handing it over strips it from the previous holder.
+ */
+async function makeClassTeacher(sid, sectionId, teacherId) {
+  const section = await Section.findOne({ _id: sectionId, schoolId: sid });
+  if (!section) return;
+  const previous = section.classTeacherId ? String(section.classTeacherId) : null;
+  section.classTeacherId = teacherId;
+  await section.save();
+
+  if (previous && previous !== String(teacherId)) {
+    const row = await TeacherAssignment.findOne({ teacherId: previous, sectionId });
+    if (row && row.roles.includes("CLASS_TEACHER")) {
+      row.roles = row.roles.filter((r) => r !== "CLASS_TEACHER");
+      if (row.roles.length === 0) await TeacherAssignment.deleteOne({ _id: row._id });
+      else await row.save();
+    }
+  }
+}
+
+/** Hand the class-teacher role of a section to `teacherId` (keeps row + section in sync). */
+export async function assignClassTeacher(sid, sectionId, teacherId) {
+  await makeClassTeacher(sid, sectionId, teacherId);
+  return ensureClassTeacherRow(sid, sectionId, teacherId);
+}
+
+/** Make sure the section's current class teacher has a CLASS_TEACHER row (display + allocation list). */
+export async function ensureClassTeacherRow(sid, sectionId, teacherId) {
+  const existing = await TeacherAssignment.findOne({ teacherId, sectionId });
+  if (existing) {
+    if (!existing.roles.includes("CLASS_TEACHER")) {
+      existing.roles = [...existing.roles, "CLASS_TEACHER"];
+      existing.isActive = true;
+      await existing.save();
+    }
+    return existing;
+  }
+  return TeacherAssignment.create({
+    schoolId: sid,
+    teacherId,
+    sectionId,
+    roles: ["CLASS_TEACHER"],
+    subjects: [],
+  });
+}
+
+/**
+ * Create an assignment, or - if this (teacher, section) pair already has a
+ * row - merge the new roles / subjects into it. Becoming CLASS_TEACHER also
+ * updates the section itself.
  */
 export async function createOrMergeAssignment(schoolId, data) {
   const sid = targetSchoolId(schoolId);
   await assertBelongsToSchool(sid, data.teacherId, data.sectionId);
 
-  const existing = await TeacherAssignment.findOne({
-    teacherId: data.teacherId,
-    sectionId: data.sectionId,
-  });
-
-  if (existing) {
-    const merged = new Set([...existing.subjects, ...data.subjects]);
-    existing.subjects = Array.from(merged);
-    existing.isActive = true;
-    await existing.save();
-    return existing;
+  const roles = data.roles?.length ? data.roles : ["SUBJECT_TEACHER"];
+  const subjects = data.subjects || [];
+  if (roles.some((r) => TEACHING.includes(r)) && subjects.length === 0) {
+    throw new AppError("Pick at least one subject for a teaching role.", 400);
   }
 
-  return TeacherAssignment.create({
-    schoolId: sid,
-    teacherId: data.teacherId,
-    sectionId: data.sectionId,
-    subjects: data.subjects,
-  });
+  let row = await TeacherAssignment.findOne({ teacherId: data.teacherId, sectionId: data.sectionId });
+  if (row) {
+    row.roles = Array.from(new Set([...row.roles, ...roles]));
+    row.subjects = Array.from(new Set([...row.subjects, ...subjects]));
+    row.isActive = true;
+    await row.save();
+  } else {
+    row = await TeacherAssignment.create({
+      schoolId: sid,
+      teacherId: data.teacherId,
+      sectionId: data.sectionId,
+      roles,
+      subjects,
+    });
+  }
+
+  if (roles.includes("CLASS_TEACHER")) await makeClassTeacher(sid, data.sectionId, data.teacherId);
+  return row;
 }
 
 export async function getAssignments(schoolId, { teacherId, sectionId } = {}) {
@@ -65,15 +119,39 @@ export async function updateAssignment(schoolId, id, patch) {
   const assignment = await TeacherAssignment.findOne({ _id: id, schoolId: sid });
   if (!assignment) throw new AppError("Assignment not found", 404);
 
-  Object.assign(assignment, patch);
+  if (patch.roles) {
+    const hadClass = assignment.roles.includes("CLASS_TEACHER");
+    if (hadClass && !patch.roles.includes("CLASS_TEACHER")) {
+      throw new AppError(
+        "To change the class teacher, make another teacher the class teacher of this section.",
+        400
+      );
+    }
+    assignment.roles = patch.roles;
+    if (patch.roles.includes("CLASS_TEACHER") && !hadClass) {
+      await makeClassTeacher(sid, assignment.sectionId, assignment.teacherId);
+    }
+  }
+  if (patch.subjects) assignment.subjects = patch.subjects;
+  if (patch.isActive !== undefined) assignment.isActive = patch.isActive;
   await assignment.save();
   return assignment;
 }
 
 export async function deleteAssignment(schoolId, id) {
   const sid = targetSchoolId(schoolId);
-  const assignment = await TeacherAssignment.findOneAndDelete({ _id: id, schoolId: sid });
+  const assignment = await TeacherAssignment.findOne({ _id: id, schoolId: sid });
   if (!assignment) throw new AppError("Assignment not found", 404);
+
+  // The class teacher is required on a section: removing the allocation only
+  // strips teaching/mentor roles, the class-teacher role stays until handed over.
+  if (assignment.roles.includes("CLASS_TEACHER")) {
+    assignment.roles = ["CLASS_TEACHER"];
+    assignment.subjects = [];
+    await assignment.save();
+    return { message: "Teaching roles removed. Assign another class teacher to fully release this teacher." };
+  }
+  await assignment.deleteOne();
   return { message: "Assignment removed" };
 }
 
@@ -108,6 +186,8 @@ export async function assertTeacherCanMark({ teacherId, sectionId, subject }) {
     teacherId,
     sectionId,
     isActive: true,
+    // Rows from before multi-role allocations have no `roles` (= subject teacher).
+    $or: [{ roles: { $in: ["SUBJECT_TEACHER", "CO_TEACHER"] } }, { roles: { $exists: false } }],
     subjects: subject,
   });
   if (!assignment) {

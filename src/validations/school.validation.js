@@ -10,12 +10,13 @@ const contactEmail = z
 
 export const createTeacherSchema = z.object({
   contactEmail,
-  employeeId: z.string().trim().min(1, "Employee ID is required").max(30),
+  employeeId: z.string().trim().max(30).optional(), // ignored: IDs are generated automatically
   firstName: z.string().trim().min(1, "First name is required").max(60),
   lastName: z.string().trim().min(1, "Last name is required").max(60),
   gender: z.enum(["Male", "Female", "Other"]).optional(),
   phone: z.string().trim().max(20).optional(),
   qualification: z.string().trim().max(100).optional(),
+  permissions: z.array(z.string()).max(10).optional(),
   experience: z.coerce.number().min(0).max(60).optional(),
   subjects: z.array(z.string().trim().max(50)).max(30).optional(),
 });
@@ -52,7 +53,7 @@ export const updateStudentSchema = createStudentSchema.partial().extend({
 export const createStaffSchema = z
   .object({
     contactEmail,
-    employeeId: z.string().trim().min(1, "Employee ID is required").max(30),
+    employeeId: z.string().trim().max(30).optional(), // ignored: IDs are generated automatically
     firstName: z.string().trim().min(1, "First name is required").max(60),
     lastName: z.string().trim().min(1, "Last name is required").max(60),
     staffType: z.enum(Object.values(STAFF_TYPES), {
@@ -64,6 +65,7 @@ export const createStaffSchema = z
     qualification: z.string().trim().max(100).optional(),
     experience: z.coerce.number().min(0).max(60).optional(),
     department: z.string().trim().max(60).optional(),
+    permissions: z.array(z.string()).max(10).optional(),
   })
   .refine(
     (data) =>

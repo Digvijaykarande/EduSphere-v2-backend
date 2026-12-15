@@ -8,8 +8,42 @@ function targetSchoolId(schoolId) {
   return schoolId?._id || schoolId;
 }
 
+/** "Class 1 - Class 5" style summary from a list of class names. */
+function autoLabel(gradeClasses = []) {
+  const list = [...gradeClasses].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" }));
+  if (list.length === 0) return "";
+  if (list.length <= 2) return list.join(", ");
+  return `${list[0]} - ${list[list.length - 1]}`;
+}
+
+function cleanClasses(list = []) {
+  const seen = new Map();
+  for (const g of list) {
+    const name = String(g || "").trim().replace(/\s+/g, " ");
+    if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+  }
+  return [...seen.values()];
+}
+
+/** A class belongs to ONE wing: take `gradeClasses` out of every other wing. */
+async function removeFromOtherWings(sid, exceptId, gradeClasses) {
+  const keys = new Set(gradeClasses.map((g) => g.toLowerCase()));
+  if (!keys.size) return;
+  const filter = { schoolId: sid, isActive: true };
+  if (exceptId) filter._id = { $ne: exceptId };
+  for (const o of await Wing.find(filter)) {
+    const kept = (o.gradeClasses || []).filter((g) => !keys.has(String(g).toLowerCase()));
+    if (kept.length !== (o.gradeClasses || []).length) {
+      o.gradeClasses = kept;
+      o.classesLabel = autoLabel(kept);
+      await o.save();
+    }
+  }
+}
+
 export async function createWing(schoolId, data) {
   const sid = targetSchoolId(schoolId);
+  await removeFromOtherWings(sid, null, cleanClasses(data.gradeClasses));
   const slug = await Wing.generateUniqueWingSlug();
 
   const maxOrder = await Wing.findOne({ schoolId: sid }).sort({ order: -1 }).select("order");
@@ -19,8 +53,8 @@ export async function createWing(schoolId, data) {
     slug,
     schoolId: sid,
     name: data.name,
-    classesLabel: data.classesLabel,
-    gradeClasses: data.gradeClasses,
+    classesLabel: data.classesLabel || autoLabel(cleanClasses(data.gradeClasses)),
+    gradeClasses: cleanClasses(data.gradeClasses),
     iconName: data.iconName,
     order,
   });
@@ -80,6 +114,11 @@ export async function updateWing(schoolId, slug, patch) {
   const wing = await Wing.findOne({ slug, schoolId: sid });
   if (!wing) throw new AppError("Wing not found", 404);
 
+  if (patch.gradeClasses) {
+    patch.gradeClasses = cleanClasses(patch.gradeClasses);
+    await removeFromOtherWings(sid, wing._id, patch.gradeClasses);
+    if (patch.classesLabel === undefined) patch.classesLabel = autoLabel(patch.gradeClasses);
+  }
   Object.assign(wing, patch);
   await wing.save();
   return wing;

@@ -9,6 +9,8 @@ import {
   resetPassword,
   changePassword,
   verifyEmail,
+  getProfile,
+  updateProfile,
 } from "../controllers/auth.controller.js";
 import { protect } from "../middleware/auth.middleware.js";
 
@@ -29,6 +31,8 @@ router.post("/refresh", refresh);
 // Protected.
 router.use(protect);
 router.get("/me", me);
+router.get("/profile", getProfile);
+router.patch("/profile", updateProfile);
 router.post("/change-password", changePassword);
 router.post("/logout", logout);
 

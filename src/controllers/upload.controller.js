@@ -20,16 +20,17 @@ export const uploadFilesHandler = asyncHandler(async (req, res) => {
   const PURPOSE_FOLDERS = {
     submission: "submissions",
     logo: "logos",
+    avatar: "avatars",
   };
 
   const purpose = PURPOSE_FOLDERS[req.query.purpose] || "assignments";
 
-  if (req.query.purpose === "logo") {
+  if (req.query.purpose === "logo" || req.query.purpose === "avatar") {
     if (req.files.length > 1) {
-      throw new AppError("Only one logo file can be uploaded at a time", 400);
+      throw new AppError("Only one image can be uploaded at a time", 400);
     }
     if (!req.files[0].mimetype.startsWith("image/")) {
-      throw new AppError("Logo must be an image file", 400);
+      throw new AppError("The file must be an image", 400);
     }
   }
 

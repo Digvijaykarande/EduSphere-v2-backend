@@ -21,13 +21,17 @@ export const updateSectionSchema = createSectionSchema.partial().extend({
 
 // --- TeacherAssignment ---
 
+const roleEnum = z.enum(["SUBJECT_TEACHER", "CLASS_TEACHER", "MENTOR", "CO_TEACHER"]);
+
 export const createAssignmentSchema = z.object({
   teacherId: objectId,
   sectionId: objectId,
-  subjects: z.array(z.string().min(1)).min(1, "At least one subject is required"),
+  roles: z.array(roleEnum).min(1).optional().default(["SUBJECT_TEACHER"]),
+  subjects: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
 });
 
 export const updateAssignmentSchema = z.object({
-  subjects: z.array(z.string().min(1)).min(1, "At least one subject is required").optional(),
+  roles: z.array(roleEnum).min(1).optional(),
+  subjects: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   isActive: z.boolean().optional(),
 });

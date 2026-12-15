@@ -5,6 +5,7 @@ import { generateLoginAlias, generateTempPassword } from "../utils/loginAlias.js
 import { encryptCredential, decryptCredential } from "../utils/credentialVault.js";
 import { sendWelcomeEmail } from "../utils/email.js";
 import { logAudit } from "../utils/audit.js";
+import { generateSchoolCode, previewSchoolCode } from "./idGenerator.service.js";
 import env from "../config/env.js";
 import User from "../models/User.js";
 import School from "../models/School.js";
@@ -174,6 +175,11 @@ export async function getOverview() {
 
 /* ------------------------------------------------------------------ schools */
 
+export async function previewCode({ name, type }) {
+  if (!String(name || "").trim()) return { code: "" };
+  return { code: await previewSchoolCode(name, type) };
+}
+
 export async function listSchools(q = {}) {
   const { page, limit, skip } = pageArgs(q);
   const filter = {};
@@ -257,8 +263,6 @@ export async function getSchoolDetail(slug) {
 }
 
 export async function createSchool(req, data) {
-  const code = data.schoolCode.toUpperCase();
-  if (await School.exists({ schoolCode: code })) throw new AppError("School code already exists", 400);
   if (await School.exists({ emailDomain: data.emailDomain })) throw new AppError("Email domain already registered", 400);
 
   const contactEmail = lc(data.principal.contactEmail);
@@ -266,6 +270,7 @@ export async function createSchool(req, data) {
     throw new AppError("A principal with this contact email already exists.", 400);
   }
 
+  const code = await generateSchoolCode(data.schoolName, data.institutionType);
   const defaults = await newSchoolDefaults();
   const sub = data.subscription || {};
   const validUntil = parseValidUntil(sub.validUntil);
@@ -413,9 +418,11 @@ export async function deleteSchool(req, slug, confirmCode) {
   for (const name of mongoose.modelNames()) {
     if (skip.has(name)) continue;
     const M = mongoose.model(name);
-    if (M.schema.path("schoolId")) {
+    // Most collections use `schoolId`; the events collection uses `school`.
+    const field = M.schema.path("schoolId") ? "schoolId" : M.schema.path("school") ? "school" : null;
+    if (field) {
       // eslint-disable-next-line no-await-in-loop
-      const r = await M.deleteMany({ schoolId: school._id });
+      const r = await M.deleteMany({ [field]: school._id });
       if (r.deletedCount) wiped[name] = r.deletedCount;
     }
   }

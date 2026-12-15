@@ -2,6 +2,7 @@ import { Router } from "express";
 import { protect } from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/role.middleware.js";
 import { ROLES } from "../models/constants.js";
+import { hasPermission, requirePermission } from "../middleware/permission.middleware.js";
 import * as c from "../controllers/accounts.controller.js";
 
 /**
@@ -19,14 +20,34 @@ const router = Router();
 
 // The platform admin manages institutions via /api/admin, never their data.
 const principal = authorizeRoles(ROLES.SCHOOL);
-const principalOrTeacher = authorizeRoles(ROLES.SCHOOL, ROLES.TEACHER);
+// Principal, teachers (own students only) and any teacher/staff holding MANAGE_ACCOUNTS.
+const principalOrTeacher = (req, res, next) =>
+  req.user.role === ROLES.SCHOOL ||
+  req.user.role === ROLES.TEACHER ||
+  hasPermission(req.user, "MANAGE_ACCOUNTS")
+    ? next()
+    : authorizeRoles(ROLES.SCHOOL)(req, res, next);
+// Principal or a delegate (teacher OR staff) holding MANAGE_ACCOUNTS.
+const manager = requirePermission("MANAGE_ACCOUNTS");
+
+// Helpers for forms: real classes/sections and the subject catalogue.
+router.get("/section-options", protect, principalOrTeacher, c.sectionOptions);
+router.get(
+  "/subjects",
+  protect,
+  (req, res, next) =>
+    hasPermission(req.user, "MANAGE_ACCOUNTS") || hasPermission(req.user, "MANAGE_ACADEMICS")
+      ? next()
+      : authorizeRoles(ROLES.SCHOOL)(req, res, next),
+  c.subjectCatalog
+);
 
 // Teachers
-router.post("/teachers", protect, principal, c.createTeacher);
+router.post("/teachers", protect, manager, c.createTeacher);
 router.get("/teachers", protect, principalOrTeacher, c.getTeachers);
-router.patch("/teachers/:slug", protect, principal, c.updateTeacher);
+router.patch("/teachers/:slug", protect, manager, c.updateTeacher);
 router.delete("/teachers/:slug", protect, principal, c.deleteTeacher);
-router.post("/teachers/:slug/reset-password", protect, principal, c.resetTeacherPassword);
+router.post("/teachers/:slug/reset-password", protect, manager, c.resetTeacherPassword);
 
 // Students
 router.post("/students", protect, principalOrTeacher, c.createStudent);
@@ -36,10 +57,14 @@ router.delete("/students/:slug", protect, principal, c.deleteStudent);
 router.post("/students/:slug/reset-password", protect, principalOrTeacher, c.resetStudentPassword);
 
 // Staff
-router.post("/staff", protect, principal, c.createStaff);
+router.post("/staff", protect, manager, c.createStaff);
 router.get("/staff", protect, principalOrTeacher, c.getStaff);
-router.patch("/staff/:slug", protect, principal, c.updateStaff);
+router.patch("/staff/:slug", protect, manager, c.updateStaff);
 router.delete("/staff/:slug", protect, principal, c.deleteStaff);
-router.post("/staff/:slug/reset-password", protect, principal, c.resetStaffPassword);
+router.post("/staff/:slug/reset-password", protect, manager, c.resetStaffPassword);
+
+// Granting authorities is the principal's alone.
+router.put("/teachers/:slug/permissions", protect, principal, c.setTeacherPermissions);
+router.put("/staff/:slug/permissions", protect, principal, c.setStaffPermissions);
 
 export default router;

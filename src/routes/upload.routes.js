@@ -15,7 +15,7 @@ router.use(protect);
 // "assignments".
 router.post(
   "/",
-  authorizeRoles(ROLES.TEACHER, ROLES.STUDENT, ROLES.SCHOOL, ROLES.SUPER_ADMIN),
+  authorizeRoles(ROLES.TEACHER, ROLES.STUDENT, ROLES.SCHOOL, ROLES.STAFF, ROLES.SUPER_ADMIN),
   upload.array("files", 5),
   uploadFilesHandler
 );
