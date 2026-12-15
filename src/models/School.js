@@ -74,24 +74,6 @@ const schoolSchema = new mongoose.Schema(
     // Why it was suspended / internal remarks. Never shown to the school.
     suspendedReason: { type: String, default: "" },
     adminNotes: { type: String, default: "" },
-    // Director-managed lists used by the Insert > Teacher / Student / Staff forms.
-    catalog: {
-      departments: { type: [String], default: [] },
-      courses: { type: [String], default: [] },
-      qualifications: { type: [String], default: [] },
-      roles: { type: [String], default: [] },
-      classes: {
-        type: [
-          {
-            name: { type: String, required: true, trim: true },
-            divisions: { type: [String], default: [] },
-            _id: false,
-          },
-        ],
-        default: [],
-      },
-      seeded: { type: Boolean, default: false },
-    },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }

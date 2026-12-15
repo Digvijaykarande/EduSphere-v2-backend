@@ -99,7 +99,6 @@ export async function createRoleProfile(user, invite) {
       qualification: invite.qualification || "",
       experience: invite.experience || 0,
       subjects: invite.subjects || [],
-      department: invite.department || "",
     });
   }
   if (invite.roleModel === "Staff") {

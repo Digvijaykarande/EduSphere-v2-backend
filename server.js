@@ -8,7 +8,7 @@ import authRoutes from "./src/routes/auth.routes.js";
 import schoolRoutes from "./src/routes/school.routes.js";
 import teacherRoutes from "./src/routes/teacher.routes.js";
 import studentRoutes from "./src/routes/student.routes.js";
-import events from "./src/routes/event.routes.js"
+import events from "./src/routes/event.routes.js";
 import attendanceRoutes from "./src/routes/attendance.routes.js";
 import leaveRoutes from "./src/routes/leave.routes.js";
 import assignmentsRoutes from "./src/routes/assignments.routes.js";
@@ -21,7 +21,10 @@ import adminRoutes from "./src/routes/admin.routes.js";
 import publicRoutes from "./src/routes/public.routes.js";
 import searchRoutes from "./src/routes/search.routes.js";
 import notificationRoutes from "./src/routes/notification.routes.js";
-import { requireModule, maintenanceGate } from "./src/middleware/platform.middleware.js";
+import {
+  requireModule,
+  maintenanceGate,
+} from "./src/middleware/platform.middleware.js";
 import { sanitizeInput } from "./src/middleware/sanitize.js";
 import { errorHandler } from "./src/middleware/error.middleware.js";
 import {
@@ -42,7 +45,9 @@ const app = express();
 // The browser talks to the API directly, so production (Render) = 1 hop.
 app.set(
   "trust proxy",
-  Number(process.env.TRUST_PROXY_HOPS ?? (env.NODE_ENV === "production" ? 1 : 0))
+  Number(
+    process.env.TRUST_PROXY_HOPS ?? (env.NODE_ENV === "production" ? 1 : 0),
+  ),
 );
 
 // Behind helmet — but disable CSP in dev so Next.js iframe previews + Vite
@@ -52,14 +57,17 @@ app.use(
   helmet({
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
-  })
+  }),
 );
 
 // CORS — must allow credentials so the httpOnly cookie round-trips.
 // Allowed browser origins: FRONTEND_URL plus optional extra comma-separated
 // origins in CORS_ORIGINS (e.g. a custom domain or a Vercel preview URL).
 // Trailing slashes are stripped because the browser's Origin header never has one.
-const allowedOrigins = [env.FRONTEND_URL, ...(process.env.CORS_ORIGINS || "").split(",")]
+const allowedOrigins = [
+  env.FRONTEND_URL,
+  ...(process.env.CORS_ORIGINS || "").split(","),
+]
   .map((o) => o.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
@@ -71,7 +79,7 @@ app.use(
       return cb(null, false);
     },
     credentials: true,
-  })
+  }),
 );
 
 // CSRF defence. Cookies are SameSite=None in production (frontend and API are
@@ -82,7 +90,9 @@ app.use((req, res, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
   const origin = req.headers.origin;
   if (origin && !allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
-    return res.status(403).json({ success: false, message: "Origin not allowed" });
+    return res
+      .status(403)
+      .json({ success: false, message: "Origin not allowed" });
   }
   next();
 });
@@ -130,7 +140,7 @@ app.use("/api/school/events", requireModule("events"), events);
 // before those routers are mounted.
 app.use(
   /^\/api\/(?:(?:teacher|student)\/(?:timetable|syllabus|materials|diary)|school\/timetable)/,
-  requireModule("academics")
+  requireModule("academics"),
 );
 // Teacher/student/staff account management is shared with faculty (own
 // students only), so it is mounted before the SCHOOL-only router below.
@@ -143,9 +153,16 @@ app.use("/api/leave", requireModule("leave"), leaveRoutes);
 app.use("/api/assignments", requireModule("assignments"), assignmentsRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api/exams", requireModule("exams"), examRoutes);
-app.use("/api/class-performance", requireModule("classPerformance"), performanceRoutes);
-app.use("/api/teacher-feedback", requireModule("teacherFeedback"), teacherFeedbackRoutes);
-
+app.use(
+  "/api/class-performance",
+  requireModule("classPerformance"),
+  performanceRoutes,
+);
+app.use(
+  "/api/teacher-feedback",
+  requireModule("teacherFeedback"),
+  teacherFeedbackRoutes,
+);
 
 // 404
 app.use((req, res) => {
@@ -164,12 +181,16 @@ connectDB().then(async () => {
   // One-time, idempotent data fix: teacher allocations created before the
   // multi-role update have no `roles` field and would not match role filters.
   try {
-    const { default: TeacherAssignment } = await import("./src/models/TeacherAssignment.js");
+    const { default: TeacherAssignment } =
+      await import("./src/models/TeacherAssignment.js");
     const r = await TeacherAssignment.collection.updateMany(
       { roles: { $exists: false } },
-      { $set: { roles: ["SUBJECT_TEACHER"] } }
+      { $set: { roles: ["SUBJECT_TEACHER"] } },
     );
-    if (r.modifiedCount) console.log(`Migrated ${r.modifiedCount} teacher allocation(s) to roles.`);
+    if (r.modifiedCount)
+      console.log(
+        `Migrated ${r.modifiedCount} teacher allocation(s) to roles.`,
+      );
   } catch (err) {
     console.warn("Allocation role migration skipped:", err.message);
   }
